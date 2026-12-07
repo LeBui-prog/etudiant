@@ -1,0 +1,1294 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>STAPS REIMS POLAR · Mes bilans</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class', theme: { extend: { colors: { polar: { 400: '#fb7185', 500: '#f43f5e', 600: '#e11d48', 700: '#be123c' } } } } }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .glass { background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.08); }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <header class="bg-slate-900/90 border-b border-slate-800 sticky top-0 z-40 px-4 py-2.5 flex items-center justify-between gap-3">
+    <div class="bg-polar-600 px-3 py-2 rounded-lg text-white font-black tracking-wider text-xs md:text-sm whitespace-nowrap shadow-lg shadow-polar-600/30">STAPS REIMS POLAR</div>
+    <div id="who" class="text-right text-xs text-slate-300 leading-tight"></div>
+  </header>
+
+  <main class="max-w-5xl mx-auto p-3 md:p-6 space-y-4">
+    <div id="message" class="hidden glass rounded-2xl p-5 text-sm text-slate-300"></div>
+
+    <section id="app" class="hidden space-y-4">
+      <div class="flex flex-wrap gap-2">
+        <button data-view="profil" onclick="setView('profil')" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300">👤 Mon profil</button>
+        <button data-view="live" onclick="setView('live')" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300">🔴 En direct <span id="liveBadge" class="hidden inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse align-middle"></span></button>
+        <button data-view="sessions" onclick="setView('sessions')" class="px-3 py-2 rounded-xl text-xs font-semibold bg-polar-600 text-white">📋 Mes sessions</button>
+        <button data-view="suivi" onclick="setView('suivi')" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300">📅 Mon suivi</button>
+      </div>
+
+      <div id="viewLive" class="hidden glass rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-sm">Séance en direct</h2>
+        <div id="live" class="space-y-3"></div>
+      </div>
+
+      <div id="viewProfil" class="hidden glass rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-sm">Mon profil</h2>
+        <div id="profil" class="space-y-3"></div>
+      </div>
+
+      <div id="viewSuivi" class="hidden glass rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-sm">Mon suivi de l'activité physique</h2>
+        <div id="suivi" class="space-y-3"></div>
+      </div>
+
+      <div id="viewSessions" class="space-y-4">
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="font-bold text-sm">Mes sessions</h2>
+            <button onclick="loadSessions()" title="Actualiser la liste" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 rounded-lg text-xs">↻ Actualiser</button>
+          </div>
+          <button id="importBtn" onclick="openImport()" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold">Récupérer depuis mon capteur</button>
+        </div>
+        <div id="sessions" class="space-y-2"></div>
+      </div>
+
+      <div id="bilan" class="hidden glass rounded-2xl p-4 space-y-4"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="liveModal" class="fixed inset-0 z-50 bg-slate-950/90 hidden flex items-center justify-center p-3">
+    <div id="liveBody" class="glass rounded-2xl max-w-sm w-full p-5 space-y-3"></div>
+  </div>
+
+  <datalist id="activityList">
+    <option value="Athlétisme"><option value="Badminton"><option value="Basket-ball"><option value="Course à pied">
+    <option value="Cyclisme"><option value="Danse"><option value="Football"><option value="Gymnastique"><option value="Handball">
+    <option value="Marche"><option value="Musculation"><option value="Natation"><option value="Rugby"><option value="Tennis">
+    <option value="Tennis de table"><option value="Volley-ball"><option value="Escalade"><option value="Sports de combat">
+  </datalist>
+
+  <div id="importModal" class="fixed inset-0 z-50 bg-slate-950/85 hidden flex items-center justify-center p-3">
+    <div class="glass rounded-2xl max-w-lg w-full p-4 space-y-3 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <h3 class="font-bold text-sm">Récupérer mes séances</h3>
+        <button onclick="closeImport()" class="text-slate-400 text-lg leading-none px-2">✕</button>
+      </div>
+      <p class="text-[11px] text-slate-400">Allumez votre capteur, puis cliquez sur « Lire mon capteur ». Fonctionne avec Chrome sur Android ou sur ordinateur (pas avec Safari sur iPhone).</p>
+      <div id="noBluetooth" class="hidden text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 leading-snug">
+        Ce navigateur ne permet pas de lire un capteur Bluetooth. Sur iPhone et iPad, aucun navigateur ne le permet (même Chrome).
+        Ouvrez ce lien avec <b>Chrome sur un téléphone Android</b> ou sur un <b>ordinateur</b> (Windows, Mac, Chromebook) : copiez l'adresse de cette page
+        ou scannez à nouveau votre QR code. Vous pouvez aussi rapporter votre capteur au prochain cours.
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="readBtn" onclick="readMySensor()" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold">Lire mon capteur</button>
+        <span id="importStatus" class="text-xs text-slate-400"></span>
+      </div>
+      <div id="importList" class="space-y-2"></div>
+      <label id="deleteLabel" class="hidden flex items-start gap-2 text-[11px] text-slate-300">
+        <input type="checkbox" id="deleteChk" checked class="mt-0.5 w-4 h-4 accent-rose-600">
+        <span>Effacer du capteur les séances une fois enregistrées dans la base</span>
+      </label>
+      <div class="flex justify-end">
+        <button id="saveBtn" onclick="saveFromSensor()" class="hidden px-3 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold">Enregistrer les séances cochées</button>
+      </div>
+      <details class="text-[11px] text-slate-500"><summary class="cursor-pointer">Journal technique</summary>
+        <pre id="sensorRecLog" class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap bg-slate-950/70 rounded-lg p-2 font-mono"></pre></details>
+    </div>
+  </div>
+
+  <script>
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAHpRlX2D043Q_XKZLuvjTD-VKT6uHiSxg",
+      authDomain: "staps-polar.firebaseapp.com",
+      projectId: "staps-polar",
+      storageBucket: "staps-polar.firebasestorage.app",
+      messagingSenderId: "844929351725",
+      appId: "1:844929351725:web:b5418d2a49fab5d8f2f8a4",
+      databaseURL: "https://staps-polar-default-rtdb.europe-west1.firebasedatabase.app"
+    };
+    const CODE_KEY = 'staps_polar_student_code';
+    const ZONES = [
+      { name: 'Z1', label: 'Sédentaire', color: '#94a3b8' },
+      { name: 'Z2', label: 'Faible', color: '#3b82f6' },
+      { name: 'Z3', label: 'Modérée', color: '#10b981' },
+      { name: 'Z4', label: 'Élevée', color: '#f59e0b' },
+      { name: 'Z5', label: 'Très élevée', color: '#f43f5e' }
+    ];
+
+    let db = null, code = '', profile = null, sessions = [], chart = null;
+
+    function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+    function showMessage(html) { const m = document.getElementById('message'); m.innerHTML = html; m.classList.remove('hidden'); }
+    function fmt(s) { return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+    function fmtLong(s) { const h = Math.floor(s / 3600), m = String(Math.floor((s % 3600) / 60)).padStart(2, '0'), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${m}:${x}` : `${m}:${x}`; }
+
+    // --- calculs (identiques à l'appli enseignant) ---
+    function fcMaxGellish(age) { return Math.round(207 - 0.7 * age); }
+    function thresholds(age, fcRest, fcMaxOverride) {
+      const fcMax = fcMaxOverride > 0 ? fcMaxOverride : fcMaxGellish(age || 21);
+      if (!(fcRest > 0)) return { fcMax, fcr: 0, t: null };
+      const fcr = Math.max(10, fcMax - fcRest);
+      return { fcMax, fcr, t: { Z1: Math.round(fcr * 0.2 + fcRest), Z2: Math.round(fcr * 0.4 + fcRest), Z3: Math.round(fcr * 0.6 + fcRest), Z4: Math.round(fcr * 0.85 + fcRest), Z5: fcMax } };
+    }
+    function zoneIndex(t, hr) { if (!t) return 0; if (hr < t.Z1) return 0; if (hr < t.Z2) return 1; if (hr < t.Z3) return 2; if (hr < t.Z4) return 3; return 4; }
+    function computeReliableRest(samples) {
+      if (samples.length < 5) return Math.round(samples.reduce((a, b) => a + b, 0) / samples.length);
+      let best = Infinity;
+      for (let i = 0; i <= samples.length - 5; i++) { const avg = samples.slice(i, i + 5).reduce((a, b) => a + b, 0) / 5; if (avg < best) best = avg; }
+      return Math.round(best);
+    }
+
+    // --- démarrage ---
+    async function start() {
+      const fromHash = (location.hash.match(/[#&]c=([A-Za-z0-9]+)/) || [])[1];
+      const teacherView = /[#&]vue=enseignant/.test(location.hash);
+      if (fromHash) { code = fromHash; if (!teacherView) { try { localStorage.setItem(CODE_KEY, code); } catch (e) {} } }
+      else { try { code = localStorage.getItem(CODE_KEY) || ''; } catch (e) {} }
+      if (!code) { showMessage('Scannez le QR code donné par votre enseignant pour accéder à vos bilans.'); return; }
+      if (!window.firebase) { showMessage('Connexion à la base impossible. Vérifiez votre connexion internet et rechargez la page.'); return; }
+
+      firebase.initializeApp(FIREBASE_CONFIG);
+      db = firebase.firestore();
+      try {
+        const snap = await db.collection('profiles').doc(code).get();
+        if (!snap.exists || !snap.data().active) {
+          try { localStorage.removeItem(CODE_KEY); } catch (e) {}
+          showMessage("Ce QR code n'est plus valide. Demandez votre QR code actuel à votre enseignant.");
+          return;
+        }
+        profile = snap.data();
+      } catch (e) {
+        showMessage('Lecture impossible : ' + esc(e.code || e.message));
+        return;
+      }
+      if (teacherView) document.body.insertAdjacentHTML('afterbegin', '<div class="bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-[11px] text-center py-1">Vue enseignant : mêmes informations que l\'espace de l\'utilisateur</div>');
+      document.getElementById('who').innerHTML = `<div class="font-bold text-slate-100">Utilisateur n°${esc(profile.num)}</div><div class="font-mono text-[10px] text-slate-400">capteur ${esc(profile.sensorId || '?')}</div>`;
+      document.getElementById('app').classList.remove('hidden');
+      await loadSessions();
+      startStreamListener();
+    }
+
+    async function loadSessions() {
+      const el = document.getElementById('sessions');
+      el.innerHTML = '<p class="text-xs text-slate-500">Chargement…</p>';
+      try {
+        const snap = await db.collection('profiles').doc(code).collection('sessions').get();
+        sessions = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.t0 - a.t0);
+      } catch (e) {
+        el.innerHTML = `<p class="text-xs text-rose-300">Lecture impossible : ${esc(e.code || e.message)}</p>`;
+        return;
+      }
+      if (currentView === 'suivi') renderSuivi();
+      if (!sessions.length) { el.innerHTML = '<p class="text-xs text-slate-500 italic">Aucune session enregistrée pour le moment.</p>'; return; }
+      el.innerHTML = sessions.map((s, i) => {
+        const r = summarize(s);
+        const d = new Date(s.t0);
+        return `<button onclick="showBilan(${i})" data-i="${i}" class="sess w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 hover:border-slate-600">
+          <div><div class="text-xs font-semibold">${d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} · ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}${s.activity ? ` <span class="text-polar-400">(${esc(s.activity)})</span>` : ''}</div>
+          <div class="text-[11px] text-slate-400">Durée ${fmtLong(r.total)} · moy ${r.avg} bpm</div></div>
+          <div class="text-right"><div class="font-mono font-black text-polar-400">${r.ratio}%</div><div class="text-[9px] text-slate-500 leading-tight">activité modérée<br>à très élevée</div></div></button>`;
+      }).join('');
+      const keepId = window.__openSessionId;
+      const k = keepId ? sessions.findIndex(x => x.id === keepId) : -1;
+      showBilan(k >= 0 ? k : 0);
+    }
+
+    function summarize(s) {
+      const th = thresholds(s.age, s.fcRest, s.fcMax);
+      const z = [0, 0, 0, 0, 0];
+      const vals = [];
+      (s.hr || []).forEach(v => { if (v == null) return; vals.push(v); z[zoneIndex(th.t, v)]++; });
+      const total = vals.length;
+      const active = z[2] + z[3] + z[4];
+      return {
+        th, z, total, active,
+        ratio: total ? Math.round(active / total * 100) : 0,
+        avg: total ? Math.round(vals.reduce((a, b) => a + b, 0) / total) : '--',
+        max: total ? Math.max(...vals) : '--'
+      };
+    }
+
+    function showBilan(i) {
+      const s = sessions[i];
+      if (!s) return;
+      window.__openSessionId = s.id;
+      document.querySelectorAll('.sess').forEach(b => b.classList.toggle('border-polar-500', +b.dataset.i === i));
+      const r = summarize(s);
+      const target = (s.age > 0 && s.age < 18 ? 60 : 30) * 60;
+      const rawPct = Math.round(r.active / target * 100);
+      const col = rawPct >= 100 ? '#34d399' : (rawPct >= 50 ? '#38bdf8' : '#fbbf24');
+      const status = rawPct >= 100 ? (r.active > target ? `Objectif dépassé : +${fmt(r.active - target)}` : 'Objectif atteint') : `Encore ${fmt(target - r.active)} pour l'objectif`;
+      const d = new Date(s.t0);
+      const zoneCells = ZONES.map((z, k) => `
+        <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800 text-center">
+          <div class="text-[10px] font-medium" style="color:${z.color}">Z${k + 1} ${z.label}</div>
+          <div class="font-mono font-bold text-sm">${fmt(r.z[k])}</div>
+          <div class="text-[10px] text-slate-400">${r.total ? Math.round(r.z[k] / r.total * 100) : 0}%</div>
+        </div>`).join('');
+      const el = document.getElementById('bilan');
+      el.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div><h2 class="font-bold">Bilan de session${s.activity ? ` <span class="text-polar-400">(${esc(s.activity)})</span>` : ''}</h2><p class="text-[11px] text-slate-400">${d.toLocaleDateString('fr-FR')} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · durée ${fmtLong(r.total)}</p></div>
+          <div class="text-[11px] text-slate-400 text-right">Âge ${esc(s.age)} ans · FC max ${r.th.fcMax} · FC repos ${esc(s.fcRest || '--')} · FC moy ${r.avg} / max ${r.max} bpm
+            <div class="mt-1.5">${s.by === 'etudiant'
+              ? `<button onclick="deleteSession(${i})" class="px-2.5 py-1 bg-slate-800 hover:bg-rose-900/60 border border-slate-700 hover:border-rose-500/40 text-rose-300 rounded-lg text-[11px] font-semibold">🗑 Supprimer cette session</button>`
+              : `<span class="text-[10px] text-slate-500" title="Seul l'enseignant peut supprimer une session qu'il a enregistrée">🔒 Session enregistrée par l'enseignant</span>`}</div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="activityInput" class="text-[11px] text-slate-400">Type d'activité (facultatif)</label>
+          <input id="activityInput" list="activityList" maxlength="40" value="${esc(s.activity || '')}" placeholder="ex. Basket-ball"
+            class="flex-1 min-w-[10rem] bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-100 focus:outline-none focus:border-polar-500"
+            onkeydown="if(event.key==='Enter')saveActivity(${i})">
+          <button onclick="saveActivity(${i})" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-xs font-semibold">Enregistrer</button>
+          <span id="activityStatus" class="text-[11px] text-slate-400"></span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="md:col-span-2 relative h-56 md:h-64 bg-slate-950/50 rounded-xl p-2 border border-slate-800"><canvas id="chart"></canvas></div>
+          <div class="grid grid-cols-2 md:grid-cols-1 gap-3">
+            <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 text-center">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Activité modérée à très élevée</div>
+              <div class="font-mono font-black text-2xl mt-1">${fmt(r.active)}</div>
+              <div class="text-xs text-slate-400">sur ${target / 60} min recommandées</div>
+              <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-2"><div class="h-full" style="width:${Math.min(100, rawPct)}%;background:${col}"></div></div>
+              <div class="text-[11px] font-semibold mt-1" style="color:${col}">${rawPct}% · ${status}</div>
+            </div>
+            <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 text-center">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Ratio d'activité</div>
+              <div class="font-mono font-black text-3xl text-polar-400 mt-1">${r.ratio}%</div>
+              <div class="text-[11px] text-slate-400">${fmt(r.active)} d'activité sur ${fmt(r.total)} de session</div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="text-[11px] text-slate-400 mb-2">Temps cumulé et pourcentage dans chaque seuil d'intensité d'activité physique</div>
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-2">${zoneCells}</div>
+        </div>`;
+      el.classList.remove('hidden');
+      drawChart(s, r.th.t);
+    }
+
+    // Type d'activité : seul champ qu'un étudiant peut modifier sur une session
+    // Suppression : uniquement les sessions enregistrées par l'utilisateur lui-même
+    async function deleteSession(i) {
+      const s = sessions[i];
+      if (!s || s.by !== 'etudiant') return;
+      const d = new Date(s.t0);
+      const label = `${d.toLocaleDateString('fr-FR')} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}${s.activity ? ' (' + s.activity + ')' : ''}`;
+      if (!confirm(`Supprimer définitivement la session du ${label} ?\n\nElle disparaîtra de vos bilans et de votre suivi. Cette action est irréversible.`)) return;
+      try {
+        await db.collection('profiles').doc(code).collection('sessions').doc(s.id).delete();
+        window.__openSessionId = null;
+        await loadSessions();
+        if (!sessions.length) document.getElementById('bilan').classList.add('hidden');
+      } catch (e) {
+        alert('Suppression impossible : ' + (e.code || e.message));
+      }
+    }
+
+    async function saveActivity(i) {
+      const s = sessions[i];
+      const input = document.getElementById('activityInput');
+      const st = document.getElementById('activityStatus');
+      if (!s || !input) return;
+      const v = input.value.trim().slice(0, 40);
+      if (v === (s.activity || '')) { st.textContent = 'Aucun changement.'; return; }
+      st.textContent = 'Enregistrement…';
+      try {
+        await db.collection('profiles').doc(code).collection('sessions').doc(s.id).update({ activity: v });
+        s.activity = v;
+        await loadSessions();   // la session ouverte reste affichée
+        const st2 = document.getElementById('activityStatus');
+        if (st2) st2.textContent = v ? 'Activité enregistrée.' : 'Activité effacée.';
+      } catch (e) {
+        st.textContent = 'Enregistrement impossible : ' + (e.code || e.message);
+      }
+    }
+
+    function drawChart(s, t) {
+      if (chart) { chart.destroy(); chart = null; }
+      if (!window.Chart) return;
+      const labels = [], data = [];
+      (s.hr || []).forEach((v, k) => { labels.push(fmt(k)); data.push(v); });
+      const ann = {};
+      if (t) ['Z1', 'Z2', 'Z3', 'Z4', 'Z5'].forEach((k, i) => { ann[k] = { type: 'line', yMin: t[k], yMax: t[k], borderColor: ZONES[i].color, borderWidth: 1, borderDash: [3, 3] }; });
+      chart = new Chart(document.getElementById('chart').getContext('2d'), {
+        type: 'line',
+        data: { labels, datasets: [{ data, borderColor: '#f43f5e', backgroundColor: 'rgba(244,63,94,0.08)', borderWidth: 1.5, fill: true, tension: 0.25, pointRadius: 0, spanGaps: true }] },
+        options: { responsive: true, maintainAspectRatio: false, animation: false,
+          scales: { x: { ticks: { color: '#64748b', maxTicksLimit: 8, font: { size: 9 } } }, y: { min: 40, max: 210, ticks: { color: '#64748b', font: { size: 9 } } } },
+          plugins: { legend: { display: false }, annotation: { annotations: ann } } }
+      });
+    }
+
+    // ===== En direct : (1) diffusion depuis l'appli enseignant, (2) capteur personnel (Chrome) =====
+    const STREAM_STALE_MS = 10000;
+    let rtdb = null, streamRef = null, streamData = null, streamSeries = [];
+    let own = null;          // séance avec mon capteur : { device, ch, onValue, current, timer, running, hr[], t0, z[] }
+    let liveChart = null;
+
+    function liveThresholds() {
+      if (own) return thresholds(profile.age, profile.fcRest, effectiveFcMax(profile)).t;
+      if (streamData) return thresholds(streamData.age, streamData.fcRest, streamData.fcMax).t;
+      return null;
+    }
+
+    // --- diffusion depuis l'espace enseignant ---
+    function startStreamListener() {
+      if (streamRef) return;
+      if (!window.firebase || !firebase.database) { window.__streamError = 'module de diffusion non chargé'; return; }
+      try {
+        rtdb = rtdb || firebase.database();
+        streamRef = rtdb.ref('live/' + code);
+        streamRef.on('value', snap => {
+          const d = snap.val();
+          if (d && d.hr > 0 && (!streamData || d.t !== streamData.t)) {
+            streamSeries.push({ t: d.t, hr: d.hr });
+            if (streamSeries.length > 3600) streamSeries.shift();
+          }
+          streamData = d || null;
+          updateLiveBadge();
+          if (currentView === 'live' && !own) renderLiveView();
+        }, err => {
+          console.warn('Diffusion indisponible', err);
+          window.__streamError = (err && (err.code || err.message)) || 'erreur';
+          if (currentView === 'live') renderLiveView();
+        });
+      } catch (e) { console.warn('Diffusion indisponible', e); }
+    }
+
+    function streamFresh() { return !!(streamData && Date.now() - streamData.t < STREAM_STALE_MS); }
+
+    function updateLiveBadge() {
+      const b = document.getElementById('liveBadge');
+      if (b) b.classList.toggle('hidden', !(streamFresh() || (own && own.running)));
+    }
+    setInterval(() => {
+      updateLiveBadge();
+      if (currentView === 'live' && !own && streamData) renderLiveView();
+      if (currentView === 'profil' && !liveHr && window.__profilStreamFresh !== streamFresh()) {
+        const active = document.activeElement;
+        if (!active || !['INPUT', 'TEXTAREA'].includes(active.tagName)) renderProfil();   // pas pendant une saisie
+      }
+    }, 2000);
+
+    // --- séance avec mon propre capteur ---
+    async function connectOwnSensor() {
+      if (own) return;
+      own = { hr: [], z: [0, 0, 0, 0, 0], current: null, running: false, status: 'Choisissez votre capteur dans la fenêtre Bluetooth…' };
+      renderLiveView();
+      try {
+        const device = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
+        const sid = sensorIdFromName(device.name);
+        if (profile.sensorId && sid && sid !== profile.sensorId.toUpperCase()) throw new Error(`ce capteur (${sid}) n'est pas le vôtre (${profile.sensorId})`);
+        own.status = 'Connexion…'; renderLiveView();
+        if (!device.gatt.connected) { await device.gatt.connect(); own.connectedHere = true; }
+        const ch = await (await device.gatt.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
+        own.device = device; own.ch = ch;
+        own.onValue = e => { const v = parseHr(e.target.value); if (v >= 30 && v <= 230 && own) own.current = v; };
+        ch.addEventListener('characteristicvaluechanged', own.onValue);
+        await ch.startNotifications();
+        own.status = '';
+        own.tick = setInterval(ownTick, 1000);
+        renderLiveView();
+      } catch (e) {
+        const msg = e && e.name === 'NotFoundError' ? 'Sélection annulée.' : 'Connexion impossible : ' + (e && e.message);
+        await disconnectOwnSensor();
+        liveMessage(msg);
+      }
+    }
+
+    function ownTick() {
+      if (!own) return;
+      if (own.running) {
+        own.hr.push(own.current);       // une valeur par seconde (null si pas de signal)
+        const t = liveThresholds();
+        if (own.current && t) own.z[zoneIndex(t, own.current)]++;
+      }
+      renderLiveView();
+    }
+
+    function startOwnSession() {
+      if (!own || own.running) return;
+      own.running = true; own.t0 = Date.now(); own.hr = []; own.z = [0, 0, 0, 0, 0];
+      updateLiveBadge(); renderLiveView();
+    }
+
+    async function stopOwnSession(save) {
+      if (!own) return;
+      const hr = own.hr.slice(), t0 = own.t0, wasRunning = own.running;
+      own.running = false;
+      updateLiveBadge();
+      if (!save || !wasRunning) { await disconnectOwnSensor(); renderLiveView(); return; }
+      const vals = hr.filter(v => v != null);
+      if (vals.length < 30) { liveMessage('Session trop courte (moins de 30 secondes de mesure) : non enregistrée.'); await disconnectOwnSensor(); return; }
+      // on retire les secondes sans signal au début et à la fin
+      let a = 0, b = hr.length - 1;
+      while (hr[a] == null) a++;
+      while (hr[b] == null) b--;
+      const trimmed = hr.slice(a, b + 1).slice(0, 21600);
+      const t0s = Math.round((t0 + a * 1000) / 1000) * 1000;
+      try {
+        const ref = db.collection('profiles').doc(code).collection('sessions').doc(`s${t0s}`);
+        await ref.set({
+          num: profile.num, sensorId: profile.sensorId || '', t0: t0s, hr: trimmed,
+          age: profile.age || 21, fcRest: profile.fcRest > 0 ? profile.fcRest : computeReliableRest(vals),
+          fcMax: effectiveFcMax(profile), source: 'direct-etudiant', savedAt: Date.now(), by: 'etudiant'
+        });
+        await disconnectOwnSensor();
+        window.__openSessionId = `s${t0s}`;
+        await loadSessions();
+        setView('sessions');
+        document.getElementById('bilan').scrollIntoView({ behavior: 'smooth' });
+      } catch (e) {
+        own && (own.running = false);
+        liveMessage('Enregistrement impossible : ' + (e.code || e.message) + '. Réessayez « Terminer et enregistrer ».');
+        if (own) { own.hr = hr; own.t0 = t0; own.running = false; own.pendingSave = true; renderLiveView(); }
+      }
+    }
+
+    async function disconnectOwnSensor() {
+      const o = own;
+      own = null;
+      if (!o) return;
+      if (o.tick) clearInterval(o.tick);
+      if (o.ch) {
+        try { o.ch.removeEventListener('characteristicvaluechanged', o.onValue); } catch (e) {}
+        try { await o.ch.stopNotifications(); } catch (e) {}
+      }
+      if (o.connectedHere && o.device) { try { o.device.gatt.disconnect(); } catch (e) {} }
+      updateLiveBadge();
+    }
+
+    function liveMessage(m) { window.__liveMsg = m; renderLiveView(); }
+
+    // --- affichage commun ---
+    function renderLiveView() {
+      const el = document.getElementById('live');
+      if (!el || currentView !== 'live') return;
+      const btn = 'px-3 py-2 rounded-lg text-xs font-semibold';
+      const msg = window.__liveMsg ? `<div class="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2">${esc(window.__liveMsg)}</div>` : '';
+      const t = liveThresholds();
+
+      let source = '', hr = null, elapsed = 0, z = [0, 0, 0, 0, 0], state = '', series = [], controls = '';
+      if (own) {
+        source = 'Mon capteur';
+        hr = own.current;
+        elapsed = own.running ? own.hr.length : 0;
+        z = own.z;
+        series = own.hr.map(v => v);
+        state = own.status || (own.running ? 'Session en cours' : 'Capteur connecté — prêt à démarrer');
+        controls = own.status ? '' : (own.running
+          ? `<button onclick="stopOwnSession(true)" class="${btn} bg-emerald-600 hover:bg-emerald-500 text-white">Terminer et enregistrer</button>
+             <button onclick="if(confirm('Abandonner cette session sans l\\'enregistrer ?'))stopOwnSession(false)" class="${btn} bg-slate-800 border border-slate-700">Abandonner</button>`
+          : (own.pendingSave
+            ? `<button onclick="own.running=true; stopOwnSession(true)" class="${btn} bg-emerald-600 text-white">Terminer et enregistrer</button>`
+            : `<button onclick="startOwnSession()" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">▶ Démarrer la session</button>
+               <button onclick="disconnectOwnSensor().then(renderLiveView)" class="${btn} bg-slate-800 border border-slate-700">Déconnecter</button>`));
+      } else if (streamFresh()) {
+        source = "Capteur connecté à l'espace enseignant";
+        hr = streamData.hr || null;
+        elapsed = streamData.phase === 'MAIN_SESSION' || streamData.phase === 'FINISHED' ? streamData.elapsed || 0 : 0;
+        z = streamData.z || z;
+        series = streamSeries.map(x => x.hr);
+        state = streamData.preSession ? 'Pré-session en cours (restez au repos)'
+          : ({ MAIN_SESSION: 'Session en cours', FINISHED: 'Session terminée', INACTIVE: 'En attente du démarrage de la session' }[streamData.phase] || '');
+      }
+
+      const choose = !own && !streamFresh();
+      const ownBtn = navigator.bluetooth
+        ? `<button onclick="window.__liveMsg='';connectOwnSensor()" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Connecter mon capteur</button>`
+        : `<p class="text-[11px] text-slate-400">Avec ce navigateur (iPhone, iPad…), la séance en direct passe par l'espace enseignant : votre FC s'affichera ici dès que votre capteur y sera connecté.</p>`;
+
+      if (choose) {
+        el.innerHTML = `${msg}
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 space-y-2">
+              <div class="font-semibold text-sm">En cours avec l'enseignant</div>
+              ${window.__streamError ? `<p class="text-[11px] text-rose-300">Diffusion inaccessible : ${esc(window.__streamError)}</p>` : ''}
+              <p class="text-[11px] text-slate-400">${streamData ? 'Signal interrompu : le capteur n’est plus reçu par l’espace enseignant.' : 'Aucune diffusion pour le moment. Quand votre capteur est connecté à l’espace enseignant, votre FC s’affiche ici automatiquement.'}</p>
+            </div>
+            <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 space-y-2">
+              <div class="font-semibold text-sm">Seul(e), avec mon capteur</div>
+              <p class="text-[11px] text-slate-400">Chrome sur Android ou ordinateur. La session est enregistrée dans vos bilans à la fin.</p>
+              ${ownBtn}
+            </div>
+          </div>`;
+        return;
+      }
+
+      const zi = hr && t ? zoneIndex(t, hr) : -1;
+      const zc = zi >= 0 ? ZONES[zi].color : '#94a3b8';
+      const total = z.reduce((a, b) => a + b, 0);
+      const apmv = z[2] + z[3] + z[4];
+      const target = ((own ? profile.age : (streamData && streamData.age)) < 18 ? 60 : 30) * 60;
+      const bars = ZONES.map((zn, k) => `
+        <div class="flex items-center gap-2 text-[11px]">
+          <span class="w-24 shrink-0" style="color:${zn.color}">Z${k + 1} ${zn.label}</span>
+          <div class="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden"><div class="h-full" style="width:${total ? Math.round(z[k] / total * 100) : 0}%;background:${zn.color}"></div></div>
+          <span class="w-12 text-right font-mono">${fmt(z[k])}</span>
+        </div>`).join('');
+
+      el.innerHTML = `${msg}
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="text-slate-400">${esc(source)}</span>
+          <span class="font-semibold ${state === 'Session en cours' ? 'text-emerald-400' : 'text-slate-300'}">${esc(state)}</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="rounded-2xl p-4 text-center border-2" style="border-color:${zc}">
+            <div class="text-[11px] text-slate-400">FC actuelle</div>
+            <div class="font-mono font-black text-7xl leading-none my-2" style="color:${zc}">${hr || '--'}</div>
+            <div class="text-sm font-bold" style="color:${zc}">${zi >= 0 ? `Z${zi + 1} ${ZONES[zi].label}` : (t ? '' : 'Zones : renseignez votre FC min (Mon profil)')}</div>
+            <div class="font-mono text-lg text-slate-200 mt-2">${fmtLong(elapsed)}</div>
+          </div>
+          <div class="md:col-span-2 relative h-48 md:h-auto bg-slate-950/50 rounded-xl p-2 border border-slate-800"><canvas id="liveChartCanvas"></canvas></div>
+        </div>
+        <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 space-y-1.5">
+          <div class="flex justify-between text-[11px] text-slate-400"><span>Temps dans chaque zone depuis le début de la session</span><span>APMV ${fmt(apmv)} / ${target / 60} min</span></div>
+          ${bars}
+        </div>
+        <div class="flex flex-wrap gap-2 justify-end">${controls}</div>`;
+      drawLiveChart(series, t);
+    }
+
+    function drawLiveChart(series, t) {
+      if (liveChart) { liveChart.destroy(); liveChart = null; }
+      const cv = document.getElementById('liveChartCanvas');
+      if (!cv || !window.Chart) return;
+      const data = series.slice(-600);   // 10 dernières minutes
+      const ann = {};
+      if (t) ['Z1', 'Z2', 'Z3', 'Z4'].forEach((k, i) => { ann[k] = { type: 'line', yMin: t[k], yMax: t[k], borderColor: ZONES[i].color, borderWidth: 1, borderDash: [3, 3] }; });
+      liveChart = new Chart(cv.getContext('2d'), {
+        type: 'line',
+        data: { labels: data.map((_, i) => i), datasets: [{ data, borderColor: '#f43f5e', backgroundColor: 'rgba(244,63,94,0.08)', borderWidth: 1.5, fill: true, tension: 0.25, pointRadius: 0, spanGaps: true }] },
+        options: { responsive: true, maintainAspectRatio: false, animation: false,
+          scales: { x: { display: false }, y: { min: 40, max: 210, ticks: { color: '#64748b', font: { size: 9 } } } },
+          plugins: { legend: { display: false }, annotation: { annotations: ann } } }
+      });
+    }
+
+    // Quitter la page pendant une session personnelle : avertissement
+    window.addEventListener('beforeunload', e => { if (own && own.running) { e.preventDefault(); e.returnValue = ''; } });
+
+    // ===== Mon profil : âge, FC min (repos), FC max théorique / mesurée =====
+    // FC min : 3 à 5 minutes recommandées ; enregistrement possible dès 60 s (ex. iPhone qui se met en veille pendant la diffusion)
+    const REST_MIN_SECONDS = 60, REST_RECOMMENDED_SECONDS = 180, REST_MAX_SECONDS = 300;
+    let liveHr = null;   // mesure en direct en cours : { kind, device, ch, samples, seconds, timer, ... }
+
+    function effectiveFcMax(p) { return p.fcMaxMeasured > 0 ? p.fcMaxMeasured : fcMaxGellish(p.age || 21); }
+
+    function renderProfil() {
+      const el = document.getElementById('profil');
+      if (!el || !profile) return;
+      const age = profile.age || 21;
+      const theo = fcMaxGellish(age);
+      const fcMax = effectiveFcMax(profile);
+      const rest = profile.fcRest > 0 ? profile.fcRest : null;
+      const inp = 'w-24 bg-slate-950 border border-slate-700 rounded-lg p-2 text-sm font-mono text-slate-100 focus:outline-none focus:border-polar-500';
+      const btn = 'px-3 py-2 rounded-lg text-xs font-semibold';
+      const box = 'bg-slate-900/60 border border-slate-800 rounded-xl p-3 space-y-3';
+      const bt = !!navigator.bluetooth;
+      const fresh = streamFresh();
+      window.__profilStreamFresh = fresh;
+      const measureBtns = (kind, verb) => {
+        const out = [];
+        if (bt) out.push(`<button onclick="startLiveMeasure('${kind}', 'own')" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">${verb} avec mon capteur</button>`);
+        if (fresh) out.push(`<button onclick="startLiveMeasure('${kind}', 'stream')" class="${btn} bg-emerald-600 hover:bg-emerald-500 text-white">${verb} via l'espace enseignant <span class="inline-block w-2 h-2 rounded-full bg-white animate-pulse align-middle"></span></button>`);
+        if (!out.length) return `<p class="text-[11px] text-amber-200">Pour mesurer avec le capteur : ouvrez cette page avec Chrome (Android ou ordinateur), ou demandez à votre enseignant d'appairer votre capteur dans son espace — un bouton « via l'espace enseignant » apparaîtra alors ici.</p>`;
+        return `<div class="flex flex-wrap gap-2">${out.join('')}</div>`;
+      };
+
+      el.innerHTML = `
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-2"><div class="text-[10px] text-slate-400">FC min (repos)</div><div class="font-mono font-black text-lg">${rest || '--'}</div></div>
+          <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-2"><div class="text-[10px] text-slate-400">FC max retenue</div><div class="font-mono font-black text-lg">${fcMax}</div><div class="text-[9px] text-slate-500">${profile.fcMaxMeasured > 0 ? 'mesurée' : 'théorique'}</div></div>
+          <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-2"><div class="text-[10px] text-slate-400">FC de réserve</div><div class="font-mono font-black text-lg text-polar-400">${rest ? Math.max(10, fcMax - rest) : '--'}</div></div>
+        </div>
+
+        <div class="${box}">
+          <div class="font-semibold text-sm">Âge</div>
+          <div class="flex items-center gap-2">
+            <input id="pfAge" type="number" min="10" max="99" value="${age}" class="${inp}"> <span class="text-xs text-slate-400">ans</span>
+            <button onclick="saveProfil({ age: parseInt(document.getElementById('pfAge').value, 10) })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
+          </div>
+          <p class="text-[11px] text-slate-500">L'âge sert au calcul de la FC max théorique et à l'objectif quotidien (30 min d'APMV pour un adulte, 60 min avant 18 ans).</p>
+        </div>
+
+        <div class="${box}">
+          <div class="font-semibold text-sm">FC minimale (de repos)</div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="pfRest" type="number" min="30" max="150" value="${rest || ''}" placeholder="--" class="${inp}"> <span class="text-xs text-slate-400">bpm</span>
+            <button onclick="saveProfil({ fcRest: parseInt(document.getElementById('pfRest').value, 10) || 0 })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
+          </div>
+          <div class="text-[11px] text-sky-100 bg-sky-500/10 border border-sky-500/30 rounded-lg p-2.5 leading-snug">
+            <b>Pour une mesure fiable :</b> au réveil, avant de vous lever ; allongé(e) sur le dos ; capteur porté ;
+            restez <b>3 à 5 minutes sans bouger ni parler</b>. La valeur la plus basse est retenue (moyenne sur 5 secondes, pour écarter une erreur ponctuelle du capteur).
+          </div>
+          ${measureBtns('rest', 'Mesurer ma FC min')}
+        </div>
+
+        <div class="${box}">
+          <div class="font-semibold text-sm">FC maximale</div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="text-[11px] text-slate-400 mb-1">Théorique (207 − 0,7 × âge)</div>
+              <div class="${inp} bg-slate-800 text-slate-400 cursor-not-allowed">${theo}</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400 mb-1">Mesurée lors d'un test</div>
+              <input id="pfMax" type="number" min="100" max="230" value="${profile.fcMaxMeasured > 0 ? profile.fcMaxMeasured : ''}" placeholder="vide" class="${inp}">
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="saveProfil({ fcMaxMeasured: parseInt(document.getElementById('pfMax').value, 10) || 0 })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
+            <span class="text-[11px] text-slate-500">Si la case « mesurée » est remplie, c'est elle qui est utilisée ; videz-la pour revenir à la valeur théorique.</span>
+          </div>
+          <div class="text-[11px] text-amber-100 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 leading-snug">
+            Une mesure de FC max demande un <b>effort maximal</b> (test progressif jusqu'à épuisement, par exemple un test de terrain encadré en cours),
+            après un échauffement et seulement si vous êtes en bonne santé. La valeur la plus haute atteinte pendant l'enregistrement est retenue.
+          </div>
+          ${measureBtns('max', 'Enregistrer ma FC max')}
+        </div>
+
+        <div id="pfStatus" class="text-[11px] text-slate-400"></div>
+        <p class="text-[10px] text-slate-500">Ces valeurs s'appliquent à vos prochaines sessions. Les sessions déjà enregistrées gardent les valeurs utilisées au moment de leur enregistrement.</p>`;
+    }
+
+    function pfStatus(m) { const el = document.getElementById('pfStatus'); if (el) el.textContent = m || ''; }
+
+    // Seuls l'âge, la FC min et la FC max mesurée peuvent être modifiés par l'utilisateur
+    async function saveProfil(change) {
+      const next = {
+        age: profile.age || 21,
+        fcRest: profile.fcRest > 0 ? profile.fcRest : 0,
+        fcMaxMeasured: profile.fcMaxMeasured > 0 ? profile.fcMaxMeasured : 0,
+        ...change
+      };
+      if (!(next.age >= 10 && next.age <= 99)) { pfStatus("Âge invalide (10 à 99 ans)."); return false; }
+      if (next.fcRest && !(next.fcRest >= 30 && next.fcRest <= 150)) { pfStatus('FC min invalide (30 à 150 bpm).'); return false; }
+      if (next.fcMaxMeasured && !(next.fcMaxMeasured >= 100 && next.fcMaxMeasured <= 230)) { pfStatus('FC max invalide (100 à 230 bpm).'); return false; }
+      if (next.fcRest && next.fcRest >= effectiveFcMax(next)) { pfStatus('La FC min doit être inférieure à la FC max.'); return false; }
+      try {
+        await db.collection('profiles').doc(code).update({ ...next, updatedAt: Date.now() });
+        Object.assign(profile, next);
+        renderProfil();
+        pfStatus('Profil enregistré.');
+        return true;
+      } catch (e) {
+        pfStatus('Enregistrement impossible : ' + (e.code || e.message));
+        return false;
+      }
+    }
+
+    // --- mesure en direct (service fréquence cardiaque standard du capteur) ---
+    function parseHr(dv) { return (dv.getUint8(0) & 1) ? dv.getUint16(1, true) : dv.getUint8(1); }
+
+    // Une valeur par seconde : même principe que la pré-session de l'appli enseignant
+    function liveMeasureTick() {
+      if (!liveHr || liveHr.done) return;
+      if (liveHr.source === 'stream') liveHr.current = streamFresh() && streamData.hr > 0 && Date.now() - streamData.t < 3000 ? streamData.hr : null;
+      if (liveHr.current != null) {
+        liveHr.seconds++;
+        liveHr.samples.push(liveHr.current);
+        liveHr.best = liveHr.kind === 'rest' ? computeReliableRest(liveHr.samples) : Math.max(liveHr.best || 0, liveHr.current);
+        if (liveHr.kind === 'rest' && liveHr.seconds >= REST_MAX_SECONDS) { finishLiveMeasure(); return; }
+      }
+      renderLive();
+    }
+
+    async function startLiveMeasure(kind, source) {
+      if (liveHr) return;
+      const panel = document.getElementById('liveModal');
+      liveHr = { kind, source: source || 'own', samples: [], seconds: 0, current: null, best: null };
+      panel.classList.remove('hidden');
+      if (liveHr.source === 'stream') {   // capteur appairé dans l'espace enseignant : aucune connexion Bluetooth ici
+        liveHr.timer = setInterval(liveMeasureTick, 1000);
+        renderLive();
+        return;
+      }
+      renderLive('Choisissez votre capteur dans la fenêtre Bluetooth…');
+      try {
+        const device = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
+        const sid = sensorIdFromName(device.name);
+        if (profile.sensorId && sid && sid !== profile.sensorId.toUpperCase()) throw new Error(`ce capteur (${sid}) n'est pas le vôtre (${profile.sensorId})`);
+        renderLive('Connexion au capteur…');
+        if (!device.gatt.connected) { await device.gatt.connect(); liveHr.connectedHere = true; }
+        const svc = await device.gatt.getPrimaryService('heart_rate');
+        const ch = await svc.getCharacteristic('heart_rate_measurement');
+        liveHr.device = device; liveHr.ch = ch;
+        liveHr.onValue = e => { const v = parseHr(e.target.value); if (v >= 30 && v <= 230 && liveHr) liveHr.current = v; };
+        ch.addEventListener('characteristicvaluechanged', liveHr.onValue);
+        await ch.startNotifications();
+        liveHr.timer = setInterval(liveMeasureTick, 1000);
+        renderLive();
+      } catch (e) {
+        const msg = e && e.name === 'NotFoundError' ? 'Sélection annulée.' : 'Mesure impossible : ' + (e && e.message);
+        await stopLiveHr();
+        liveHr = { kind, failed: msg };
+        renderLive();
+      }
+    }
+
+    async function stopLiveHr() {
+      const l = liveHr;
+      if (!l) return;
+      if (l.timer) clearInterval(l.timer);
+      if (l.ch) {
+        try { l.ch.removeEventListener('characteristicvaluechanged', l.onValue); } catch (e) {}
+        try { await l.ch.stopNotifications(); } catch (e) {}
+      }
+      if (l.connectedHere && l.device) { try { l.device.gatt.disconnect(); } catch (e) {} }
+    }
+
+    async function finishLiveMeasure() {
+      const l = liveHr;
+      if (!l) return;
+      await stopLiveHr();
+      l.done = true; l.timer = null; l.ch = null;
+      renderLive();
+    }
+
+    async function closeLiveMeasure() {
+      await stopLiveHr();
+      liveHr = null;
+      document.getElementById('liveModal').classList.add('hidden');
+    }
+
+    async function keepLiveResult() {
+      const l = liveHr;
+      if (!l || !l.best) return;
+      const ok = await saveProfil(l.kind === 'rest' ? { fcRest: l.best } : { fcMaxMeasured: l.best });
+      if (ok) closeLiveMeasure();
+      else renderLive();
+    }
+
+    function renderLive(message) {
+      const el = document.getElementById('liveBody');
+      const l = liveHr;
+      if (!el || !l) return;
+      const rest = l.kind === 'rest';
+      const title = (rest ? 'Mesure de la FC min (repos)' : 'Mesure de la FC max')
+        + `<div class="text-[10px] font-normal text-slate-400">${l.source === 'stream' ? "Capteur appairé dans l'espace enseignant" : 'Mon capteur'}</div>`;
+      if (!message && l.source === 'stream' && !l.done && l.current == null) message = l.seconds ? 'Signal interrompu : le chronomètre reprend dès le retour de la FC.' : 'En attente de la FC diffusée par l\'espace enseignant…';
+      if (l.failed) {
+        el.innerHTML = `<div class="font-bold text-sm">${title}</div><p class="text-xs text-rose-300">${esc(l.failed)}</p>
+          <div class="flex justify-end"><button onclick="closeLiveMeasure()" class="px-3 py-2 bg-slate-800 rounded-lg text-xs">Fermer</button></div>`;
+        return;
+      }
+      const t = rest ? `${fmt(l.seconds)} / ${fmt(REST_MAX_SECONDS)}` : fmt(l.seconds);
+      const canStop = rest ? l.seconds >= REST_MIN_SECONDS : l.seconds >= 1;
+      const pct = rest ? Math.min(100, Math.round(l.seconds / REST_MAX_SECONDS * 100)) : 0;
+      const hint = rest
+        ? (l.done
+            ? (l.seconds < REST_RECOMMENDED_SECONDS ? `Mesure terminée (${fmt(l.seconds)} : plus courte que les 3 à 5 minutes recommandées, valeur à confirmer).` : 'Mesure terminée.')
+            : (l.seconds < REST_MIN_SECONDS ? `Restez immobile… (terminer possible dans ${fmt(REST_MIN_SECONDS - l.seconds)})`
+              : (l.seconds < REST_RECOMMENDED_SECONDS ? `Vous pouvez terminer, mais 3 à 5 minutes sont recommandées (encore ${fmt(REST_RECOMMENDED_SECONDS - l.seconds)} pour 3 min).` : 'Vous pouvez terminer, ou attendre les 5 minutes.')))
+        : (l.done ? 'Enregistrement terminé.' : 'Effort en cours : terminez à la fin du test.');
+      el.innerHTML = `
+        <div class="font-bold text-sm">${title}</div>
+        ${message ? `<p class="text-xs text-slate-400">${esc(message)}</p>` : ''}
+        <div class="text-center">
+          <div class="text-[11px] text-slate-400">FC actuelle</div>
+          <div class="font-mono font-black text-6xl text-polar-400 leading-none my-1">${l.done ? '--' : (l.current || '--')}</div>
+          <div class="font-mono text-sm text-slate-300">${t}</div>
+          ${rest ? `<div class="h-1.5 rounded-full bg-slate-800 overflow-hidden mt-2"><div class="h-full bg-polar-500" style="width:${pct}%"></div></div>` : ''}
+        </div>
+        <div class="text-center bg-slate-900/60 border border-slate-800 rounded-xl p-2">
+          <div class="text-[11px] text-slate-400">${rest ? 'FC min retenue' : 'FC max atteinte'}</div>
+          <div class="font-mono font-black text-2xl">${l.best || '--'} <span class="text-xs text-slate-400">bpm</span></div>
+        </div>
+        <p class="text-[11px] text-slate-400 text-center">${hint}</p>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button onclick="closeLiveMeasure()" class="px-3 py-2 bg-slate-800 rounded-lg text-xs">Annuler</button>
+          ${l.done
+            ? `<button onclick="keepLiveResult()" ${l.best ? '' : 'disabled'} class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold">Enregistrer ${l.best || '--'} bpm</button>`
+            : `<button onclick="finishLiveMeasure()" ${canStop ? '' : 'disabled'} class="px-3 py-2 bg-polar-600 hover:bg-polar-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold">Terminer la mesure</button>`}
+        </div>`;
+    }
+
+    // ===== Mon suivi : calendrier jour par jour (de la 1re à la dernière session) =====
+    let currentView = 'sessions', selectedDay = null;
+    // Couleurs propres au calendrier (distinctes des zones d'intensité) : gris, blanc, rose, violet
+    const DAY_STATUS = {
+      none:    { bg: '#475569', border: '#64748b', text: '#e2e8f0', accent: '#94a3b8', label: 'Aucune activité physique enregistrée' },
+      light:   { bg: '#f8fafc', border: '#f8fafc', text: '#0f172a', accent: '#f8fafc', label: 'Activité de faible intensité uniquement' },
+      partial: { bg: '#f9a8d4', border: '#f9a8d4', text: '#500724', accent: '#f9a8d4', label: 'APMV présente, recommandations non atteintes' },
+      met:     { bg: '#7c3aed', border: '#c4b5fd', text: '#ffffff', accent: '#a78bfa', label: 'Recommandations atteintes ✓' }
+    };
+
+    function dayKey(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+    function minTxt(sec) { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; }
+
+    // Cumul par jour : chaque seconde est comptée le jour où elle a eu lieu (une session peut passer minuit)
+    function buildDays() {
+      const days = {};
+      sessions.forEach((s, idx) => {
+        const th = thresholds(s.age, s.fcRest, s.fcMax);
+        const touched = new Set();
+        let d = null, key = '', nextMidnight = -Infinity;
+        (s.hr || []).forEach((v, i) => {
+          const ms = s.t0 + i * 1000;
+          if (ms >= nextMidnight) {
+            d = new Date(ms); key = dayKey(d);
+            nextMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+            if (!days[key]) days[key] = { z: [0, 0, 0, 0, 0], sessions: [], age: s.age };
+          }
+          if (v == null) return;
+          days[key].z[zoneIndex(th.t, v)]++;
+          if (!touched.has(key)) { touched.add(key); days[key].sessions.push(idx); }
+        });
+      });
+      Object.values(days).forEach(x => {
+        x.light = x.z[1];
+        x.moderate = x.z[2];
+        x.vigorous = x.z[3] + x.z[4];
+        x.apmv = x.moderate + x.vigorous;
+        x.totalAp = x.light + x.apmv;
+        x.target = (x.age > 0 && x.age < 18 ? 60 : 30) * 60;
+        x.status = x.apmv >= x.target ? 'met' : (x.apmv > 0 ? 'partial' : (x.light > 0 ? 'light' : 'none'));
+      });
+      return days;
+    }
+
+    function setView(v) {
+      currentView = v;
+      document.getElementById('viewSessions').classList.toggle('hidden', v !== 'sessions');
+      document.getElementById('viewSuivi').classList.toggle('hidden', v !== 'suivi');
+      document.getElementById('viewProfil').classList.toggle('hidden', v !== 'profil');
+      document.getElementById('viewLive').classList.toggle('hidden', v !== 'live');
+      document.querySelectorAll('[data-view]').forEach(b => {
+        const on = b.dataset.view === v;
+        b.classList.toggle('bg-polar-600', on); b.classList.toggle('text-white', on);
+        b.classList.toggle('bg-slate-800', !on); b.classList.toggle('text-slate-300', !on);
+      });
+      if (v === 'suivi') renderSuivi();
+      if (v === 'profil') renderProfil();
+      if (v === 'live') renderLiveView();
+    }
+
+    function renderSuivi() {
+      const el = document.getElementById('suivi');
+      if (!sessions.length) { el.innerHTML = '<p class="text-xs text-slate-500 italic">Aucune session enregistrée pour le moment.</p>'; return; }
+      const days = buildDays();
+      const keys = Object.keys(days).sort();
+      const first = new Date(keys[0] + 'T00:00:00'), last = new Date(keys[keys.length - 1] + 'T00:00:00');
+
+      // Tous les jours de la période ; un jour sans session = aucune activité
+      const all = [];
+      for (let d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
+        const k = dayKey(d);
+        all.push({ key: k, date: new Date(d), data: days[k] || null, status: days[k] ? days[k].status : 'none' });
+      }
+      const count = { none: 0, light: 0, partial: 0, met: 0 };
+      all.forEach(x => count[x.status]++);
+      const totalApmv = Object.values(days).reduce((a, x) => a + x.apmv, 0);
+
+      // Un bloc par mois, semaines du lundi au dimanche
+      const months = [];
+      all.forEach(x => {
+        const mk = `${x.date.getFullYear()}-${x.date.getMonth()}`;
+        if (!months.length || months[months.length - 1].key !== mk) months.push({ key: mk, date: x.date, days: [] });
+        months[months.length - 1].days.push(x);
+      });
+      const head = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(l => `<div class="text-[10px] text-slate-500 text-center">${l}</div>`).join('');
+      const monthsHtml = months.map(m => {
+        const offset = (m.days[0].date.getDay() + 6) % 7;
+        const cells = '<div></div>'.repeat(offset) + m.days.map(x => {
+          const st = DAY_STATUS[x.status];
+          const sel = selectedDay === x.key ? 'ring-2 ring-white' : '';
+          const apmv = x.data ? Math.round(x.data.apmv / 60) : 0;
+          const ok = x.status === 'met';
+          return `<button onclick="selectDay('${x.key}')" title="${esc(st.label)}"
+              class="relative aspect-square rounded-lg flex flex-col items-center justify-center ${sel}" style="background:${st.bg};border:1px solid ${st.border};color:${st.text}">
+              ${ok ? '<span class="absolute top-0.5 right-1 text-[10px] font-black leading-none">✓</span>' : ''}
+              <span class="text-[11px] font-bold leading-none">${x.date.getDate()}</span>
+              <span class="text-[9px] leading-none mt-0.5" style="opacity:.85">${x.data ? apmv + "'" : ''}</span>
+            </button>`;
+        }).join('');
+        const title = m.date.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+        return `<div><div class="text-xs font-semibold text-slate-300 mb-1.5 capitalize">${title}</div>
+          <div class="grid grid-cols-7 gap-1.5 max-w-md">${head}${cells}</div></div>`;
+      }).join('');
+
+      const legend = Object.entries(DAY_STATUS).map(([k, v]) =>
+        `<div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:${v.bg};border:1px solid ${v.border}"></span><span>${v.label} <b class="text-slate-200">(${count[k]})</b></span></div>`).join('');
+
+      el.innerHTML = `
+        <div class="flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-slate-300">
+          <span>Du <b>${first.toLocaleDateString('fr-FR')}</b> au <b>${last.toLocaleDateString('fr-FR')}</b> · ${all.length} jour(s)</span>
+          <span>${sessions.length} session(s) · APMV cumulée ${minTxt(totalApmv)}</span>
+          <span>Objectif atteint ${count.green} jour(s) sur ${all.length}</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[10px] text-slate-400">${legend}</div>
+        <p class="text-[10px] text-slate-500">✓ = recommandations atteintes. Le chiffre sous la date indique les minutes d'APMV (activité physique modérée à vigoureuse). Touchez un jour pour son récapitulatif.</p>
+        <div class="space-y-4">${monthsHtml}</div>
+        <div id="dayDetail"></div>`;
+      renderDayDetail(days);
+    }
+
+    function selectDay(key) { selectedDay = key; renderSuivi(); }
+
+    function renderDayDetail(days) {
+      const el = document.getElementById('dayDetail');
+      if (!el || !selectedDay) return;
+      const x = days[selectedDay];
+      const d = new Date(selectedDay + 'T00:00:00');
+      const title = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      if (!x) {
+        el.innerHTML = `<div class="mt-2 p-3 rounded-xl border border-slate-800 bg-slate-900/60 text-xs">
+          <div class="font-semibold capitalize">${title}</div>
+          <div class="mt-1" style="color:${DAY_STATUS.none.accent}">${DAY_STATUS.none.label}</div></div>`;
+        return;
+      }
+      const st = DAY_STATUS[x.status];
+      const pct = Math.min(100, Math.round(x.apmv / x.target * 100));
+      const cell = (label, sec, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
+          <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${minTxt(sec)}</div></div>`;
+      const links = x.sessions.map(i => {
+        const t = new Date(sessions[i].t0);
+        return `<button onclick="setView('sessions'); showBilan(${i}); document.getElementById('bilan').scrollIntoView({behavior:'smooth'})"
+          class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-[11px]">Session de ${t.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}${sessions[i].activity ? ' (' + esc(sessions[i].activity) + ')' : ''}</button>`;
+      }).join(' ');
+      el.innerHTML = `
+        <div class="mt-2 p-3 rounded-xl border border-slate-800 bg-slate-900/60 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="font-semibold text-sm capitalize">${title}</div>
+            <div class="text-[11px] font-semibold" style="color:${st.accent}">${st.label}</div>
+          </div>
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
+            ${cell("Durée totale d'AP", x.totalAp, '#e2e8f0')}
+            ${cell('Intensité faible', x.light, ZONES[1].color)}
+            ${cell('Intensité modérée', x.moderate, ZONES[2].color)}
+            ${cell('Forte intensité', x.vigorous, ZONES[4].color)}
+            <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
+              <div class="text-[10px] text-slate-400">Sessions</div><div class="font-mono font-bold text-sm">${x.sessions.length}</div></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] text-slate-400"><span>APMV : ${minTxt(x.apmv)} sur ${x.target / 60} min recommandées</span><span>${pct}%</span></div>
+            <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-1"><div class="h-full" style="width:${pct}%;background:${st.accent}"></div></div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">${links}</div>
+        </div>`;
+    }
+
+    // ===== Récupération depuis le capteur de l'étudiant =====
+    const PFTP_SERVICE = '0000feee-0000-1000-8000-00805f9b34fb';
+    const PFTP_MTU_CHAR = 'fb005c51-02e7-f387-1cad-8acd2d8df0c8';
+    const PFTP_FRAME_SIZE = 20;          // taille prudente d'un paquet Bluetooth
+    const PFTP_ERRORS = { 1: 'capteur en redémarrage', 2: 'réessayer', 101: 'commande invalide', 102: 'paramètre invalide',
+      103: 'fichier ou dossier introuvable', 106: 'opération non autorisée', 108: 'délai dépassé', 201: 'non pris en charge', 202: 'capteur occupé' };
+
+
+    function sensorLog(m) {
+      const el = document.getElementById('sensorRecLog');
+      if (el) { el.textContent += new Date().toLocaleTimeString('fr-FR') + ' ' + m + '\n'; el.scrollTop = el.scrollHeight; }
+      console.log('[Capteur]', m);
+    }
+
+    // --- protobuf minimal (PbPFtpOperation / PbPFtpDirectory) ---
+    function pbVarint(out, v) { while (v > 0x7f) { out.push((v & 0x7f) | 0x80); v = Math.floor(v / 128); } out.push(v); }
+    function pbEncodeOperation(cmd, path) {
+      const p = new TextEncoder().encode(path);
+      const out = [0x08]; pbVarint(out, cmd); out.push(0x12); pbVarint(out, p.length);
+      p.forEach(x => out.push(x));
+      return Uint8Array.from(out);
+    }
+    function pbReadVarint(b, pos) {
+      let r = 0, mul = 1, x;
+      do { if (pos.i >= b.length) throw new Error('réponse tronquée'); x = b[pos.i++]; r += (x & 0x7f) * mul; mul *= 128; } while (x & 0x80);
+      return r;
+    }
+    function pbFields(b, cb) {
+      const pos = { i: 0 };
+      while (pos.i < b.length) {
+        const key = pbReadVarint(b, pos), f = Math.floor(key / 8), wt = key & 7;
+        if (wt === 2) { const len = pbReadVarint(b, pos); cb(f, wt, b.subarray(pos.i, pos.i + len)); pos.i += len; }
+        else if (wt === 0) cb(f, wt, pbReadVarint(b, pos));
+        else if (wt === 1) pos.i += 8;
+        else if (wt === 5) pos.i += 4;
+        else throw new Error('réponse inattendue du capteur');
+      }
+    }
+    function pbDecodeDirectory(b) {
+      const entries = [];
+      pbFields(b, (f, wt, v) => {
+        if (f !== 1 || wt !== 2) return;
+        const e = { name: '', size: 0 };
+        pbFields(v, (g, wt2, w) => {
+          if (g === 1 && wt2 === 2) e.name = new TextDecoder().decode(w);
+          else if (g === 2 && wt2 === 0) e.size = w;
+        });
+        entries.push(e);
+      });
+      return entries;
+    }
+
+    // --- client du protocole de fichiers Polar (trames RFC76 sur la caractéristique MTU) ---
+    class PolarFileClient {
+      constructor(ch) {
+        this.ch = ch; this.queue = []; this.waiter = null;
+        this.onValue = e => {
+          const dv = e.target.value;
+          const b = new Uint8Array(dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength));
+          if (this.waiter) { const w = this.waiter; this.waiter = null; w(b); } else this.queue.push(b);
+        };
+        ch.addEventListener('characteristicvaluechanged', this.onValue);
+      }
+      dispose() { this.ch.removeEventListener('characteristicvaluechanged', this.onValue); }
+      _next(ms) {
+        if (this.queue.length) return Promise.resolve(this.queue.shift());
+        return new Promise((res, rej) => {
+          const t = setTimeout(() => { this.waiter = null; rej(new Error('pas de réponse du capteur (délai dépassé)')); }, ms);
+          this.waiter = b => { clearTimeout(t); res(b); };
+        });
+      }
+      _write(pkt) {
+        const c = this.ch;
+        if (c.properties.write && c.writeValueWithResponse) return c.writeValueWithResponse(pkt);
+        if (c.writeValueWithoutResponse) return c.writeValueWithoutResponse(pkt);
+        return c.writeValue(pkt);
+      }
+      async request(op, timeoutMs = 10000) {
+        this.queue = [];
+        const msg = new Uint8Array(op.length + 2);
+        msg[0] = op.length & 0xff; msg[1] = (op.length >> 8) & 0x7f; msg.set(op, 2);
+        const per = PFTP_FRAME_SIZE - 1;
+        for (let off = 0, seq = 0; off < msg.length; off += per, seq++) {
+          const chunk = msg.subarray(off, off + per);
+          const last = off + per >= msg.length;
+          const pkt = new Uint8Array(chunk.length + 1);
+          pkt[0] = (off === 0 ? 0 : 1) | ((last ? 1 : 3) << 1) | ((seq & 0x0f) << 4);
+          pkt.set(chunk, 1);
+          await this._write(pkt);
+        }
+        const parts = []; let total = 0, first = true;
+        for (;;) {
+          const p = await this._next(first ? timeoutMs : 8000);
+          if (!p.length) continue;
+          const next = p[0] & 0x01, status = (p[0] >> 1) & 0x03;
+          if (first && next !== 0) continue;      // reste d'une réponse précédente
+          first = false;
+          if (status === 0) {                     // réponse sans données ou erreur
+            const code = p.length >= 3 ? (p[1] | (p[2] << 8)) : 0;
+            if (code !== 0) { const err = new Error(PFTP_ERRORS[code] || ('erreur ' + code)); err.code = code; throw err; }
+            break;
+          }
+          parts.push(p.slice(1)); total += p.length - 1;
+          if (status === 1) break;                // dernière trame
+        }
+        const out = new Uint8Array(total); let o = 0;
+        parts.forEach(x => { out.set(x, o); o += x.length; });
+        return out;
+      }
+      get(path) { return this.request(pbEncodeOperation(0, path)); }
+      async list(path) { return pbDecodeDirectory(await this.get(path)); }
+    }
+
+    // --- liste des séances enregistrées : /U/0/AAAAMMJJ/R/HHMMSS/ ---
+    async function listSensorSessions(client) {
+      const root = '/U/0/';
+      let days;
+      try { days = await client.list(root); }
+      catch (e) { if (e.code === 103) return []; throw e; }
+      sensorLog(`${root} : ${days.map(d => d.name).join(' ') || '(vide)'}`);
+      days = days.filter(e => /^\d{8}\/$/.test(e.name));
+      const sessions = [];
+      for (const d of days) {
+        const sub = await client.list(root + d.name);
+        if (!sub.some(e => e.name === 'R/')) continue;
+        const times = (await client.list(root + d.name + 'R/')).filter(e => /^\d{6}\/$/.test(e.name));
+        for (const t of times) {
+          const dir = root + d.name + 'R/' + t.name;
+          const files = (await client.list(dir)).filter(e => /\.REC$/i.test(e.name));
+          sensorLog(`${dir} : ${files.map(f => f.name + ' (' + f.size + ' o)').join(', ') || 'aucun fichier'}`);
+          const hrFiles = files.filter(f => /HR/i.test(f.name) && !/ACC/i.test(f.name))
+            .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+          sessions.push({ dir, day: d.name.slice(0, 8), time: t.name.slice(0, 6), files, hrFiles });
+        }
+      }
+      sessions.sort((a, b) => (b.day + b.time).localeCompare(a.day + a.time));   // plus récente en premier
+      return sessions;
+    }
+
+    // --- décodage d'un fichier HR.REC (même méthode que l'outil Mac) : en-tête UTC, un octet par seconde ---
+    function decodeHrRec(bytes) {
+      const head = new TextDecoder('latin1').decode(bytes.subarray(0, 40));
+      const m = head.match(/(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)/);
+      if (!m || bytes.length < 40) throw new Error('en-tête du fichier FC non reconnu');
+      const startMs = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+      let p = 38 + bytes[37] + 1;
+      const vals = [];
+      while (p + 2 <= bytes.length) {
+        const ln = bytes[p] | (bytes[p + 1] << 8);
+        const b = bytes.subarray(p + 2, p + 2 + ln);
+        if (b.length < 10 || ln < 10) break;
+        if (b[9] === 0) for (let k = 10; k < b.length; k++) vals.push(b[k]);
+        p += 2 + ln;
+      }
+      return { startMs, vals };
+    }
+
+
+    // --- effacement : fichiers FC de la séance, puis dossiers devenus vides (séance, R/, jour) ---
+    async function deleteSensorSession(client, s) {
+      for (const f of s.hrFiles) {
+        await client.request(pbEncodeOperation(3, s.dir + f.name));
+        sensorLog(`Effacé : ${s.dir}${f.name}`);
+      }
+      const dayDir = '/U/0/' + s.day + '/';
+      for (const d of [s.dir, dayDir + 'R/', dayDir]) {
+        let rest;
+        try { rest = await client.list(d); } catch (e) { if (e.code === 103) continue; throw e; }
+        if (rest.length) { sensorLog(`${d} conservé (${rest.map(x => x.name).join(', ')})`); break; }
+        await client.request(pbEncodeOperation(3, d));
+        sensorLog(`Dossier vide effacé : ${d}`);
+      }
+    }
+
+
+    let current = null, busy = false;
+    function importStatus(m) { document.getElementById('importStatus').textContent = m || ''; }
+    function setBusy(b) { busy = b; ['readBtn', 'saveBtn'].forEach(id => { document.getElementById(id).disabled = b; }); }
+    function sensorIdFromName(n) { const m = (n || '').toUpperCase().replace(/O/g, '0').match(/([0-9A-F]{8})/); return m ? m[1] : ''; }
+
+    function openImport() {
+      document.getElementById('importModal').classList.remove('hidden');
+      const ok = !!navigator.bluetooth;
+      document.getElementById('readBtn').classList.toggle('hidden', !ok);
+      document.getElementById('noBluetooth').classList.toggle('hidden', ok);
+    }
+    async function closeImport() { if (busy) return; await release(); document.getElementById('importModal').classList.add('hidden'); importStatus(''); }
+
+    async function release() {
+      const c = current; current = null;
+      if (!c) return;
+      try { c.client.dispose(); } catch (e) {}
+      try { await c.ch.stopNotifications(); } catch (e) {}
+      if (c.connectedHere) { try { c.device.gatt.disconnect(); } catch (e) {} }
+    }
+
+    async function readMySensor() {
+      if (busy) return;
+      await release();
+      renderImportList();
+      setBusy(true);
+      try {
+        importStatus('Choisissez votre capteur dans la fenêtre Bluetooth…');
+        const device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Polar' }], optionalServices: [PFTP_SERVICE] });
+        const sid = sensorIdFromName(device.name);
+        sensorLog(`Capteur choisi : ${device.name || '?'} (${sid})`);
+        if (profile.sensorId && sid && sid !== profile.sensorId.toUpperCase()) {
+          throw new Error(`ce capteur (${sid}) n'est pas le vôtre (${profile.sensorId})`);
+        }
+        let connectedHere = false;
+        if (!device.gatt.connected) { importStatus('Connexion…'); await device.gatt.connect(); connectedHere = true; }
+        const svc = await device.gatt.getPrimaryService(PFTP_SERVICE);
+        const ch = await svc.getCharacteristic(PFTP_MTU_CHAR);
+        await ch.startNotifications();
+        current = { device, ch, client: new PolarFileClient(ch), connectedHere, sid, sessions: [] };
+        importStatus('Lecture des séances…');
+        current.sessions = (await listSensorSessions(current.client)).filter(x => x.hrFiles.length);
+        importStatus(current.sessions.length ? `${current.sessions.length} séance(s) trouvée(s).` : 'Aucune séance sur le capteur.');
+        renderImportList();
+      } catch (e) {
+        if (e && e.name === 'NotFoundError') importStatus('Sélection annulée.');
+        else { sensorLog('ERREUR : ' + (e && e.message)); importStatus('Échec : ' + (e && e.message)); }
+        await release();
+        renderImportList();
+      } finally { setBusy(false); }
+    }
+
+    function renderImportList() {
+      const el = document.getElementById('importList');
+      const has = current && current.sessions.length;
+      document.getElementById('saveBtn').classList.toggle('hidden', !has);
+      document.getElementById('deleteLabel').classList.toggle('hidden', !has);
+      if (!has) { el.innerHTML = ''; return; }
+      el.innerHTML = current.sessions.map((s, i) => `
+        <label class="flex items-center gap-3 p-2.5 rounded-xl border border-slate-800 bg-slate-900/60 text-xs">
+          <input type="checkbox" data-i="${i}" checked class="w-4 h-4 accent-rose-600">
+          <span>Séance du ${s.day.slice(6, 8)}/${s.day.slice(4, 6)}/${s.day.slice(0, 4)} à ${s.time.slice(0, 2)}:${s.time.slice(2, 4)}</span>
+        </label>`).join('');
+    }
+
+    async function saveFromSensor() {
+      const c = current;
+      if (!c || busy) return;
+      const idx = Array.from(document.querySelectorAll('#importList input:checked')).map(x => +x.dataset.i);
+      if (!idx.length) return;
+      const doDelete = document.getElementById('deleteChk').checked;
+      setBusy(true);
+      let saved = 0, deleted = 0, already = 0;
+      try {
+        for (const i of idx) {
+          const s = c.sessions[i];
+          try {
+            importStatus(`Téléchargement de la séance ${i + 1}…`);
+            const secs = new Map();
+            for (const f of s.hrFiles) {
+              const { startMs, vals } = decodeHrRec(await c.client.get(s.dir + f.name));
+              const t0 = Math.round(startMs / 1000);
+              vals.forEach((v, k) => { if (v >= 30 && v <= 230) secs.set(t0 + k, v); });
+            }
+            if (secs.size < 5) throw new Error('aucune mesure de FC valide');
+            const keys = [...secs.keys()].sort((a, b) => a - b);
+            const first = keys[0], len = Math.min(keys[keys.length - 1] - first + 1, 21600);
+            const hr = new Array(len).fill(null);
+            keys.forEach(k => { if (k - first < len) hr[k - first] = secs.get(k); });
+            const vals = hr.filter(v => v != null);
+            const t0ms = first * 1000;
+            const ref = db.collection('profiles').doc(code).collection('sessions').doc(`s${t0ms}`);
+            const exists = (await ref.get()).exists;
+            if (exists) { already++; }
+            else {
+              importStatus(`Enregistrement de la séance ${i + 1}…`);
+              await ref.set({
+                num: profile.num, sensorId: profile.sensorId || c.sid, t0: t0ms, hr,
+                age: profile.age || 21, fcRest: profile.fcRest > 0 ? profile.fcRest : computeReliableRest(vals),
+                fcMax: effectiveFcMax(profile),
+                source: 'capteur-etudiant', savedAt: Date.now(), by: 'etudiant'
+              });
+              saved++;
+            }
+            if (doDelete) {   // la séance est dans la base : on peut l'effacer du capteur
+              importStatus(`Effacement de la séance ${i + 1} sur le capteur…`);
+              await deleteSensorSession(c.client, s);
+              deleted++;
+            }
+          } catch (e) {
+            sensorLog(`ERREUR ${s.dir} : ${e.message}`);
+            importStatus(`Séance ${i + 1} : ${e.message}`);
+          }
+        }
+      } finally {
+        await release();
+        setBusy(false);
+        renderImportList();
+      }
+      importStatus(`${saved} séance(s) enregistrée(s)${already ? `, ${already} déjà présente(s)` : ''}${doDelete ? `, ${deleted} effacée(s) du capteur` : ''}.`);
+      await loadSessions();
+    }
+
+    window.addEventListener('load', start);
+    // Retour sur la page (onglet ou appli réouverts) : liste remise à jour automatiquement
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && db && profile && !busy) loadSessions();
+    });
+  </script>
+</body>
+</html>
