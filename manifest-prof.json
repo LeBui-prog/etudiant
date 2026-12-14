@@ -1,0 +1,14 @@
+{
+  "name": "STAPS REIMS POLAR MONITOR",
+  "short_name": "Polar Monitor",
+  "description": "Moniteur fréquence cardiaque multi-capteurs Polar : suivi en direct et analyse des zones d'intensité",
+  "lang": "fr",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "icons/prof-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/prof-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/prof-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
