@@ -1,0 +1,3683 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STAPS Reims Polar</title>
+
+  <!-- Appli installable (Chrome / Edge : « Installer », puis Garder dans le Dock) -->
+  <link rel="manifest" href="manifest-prof.json">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="icon" type="image/png" href="icons/prof-favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/prof-apple-180.png">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            polar: {
+              50: '#fff1f2',
+              100: '#ffe4e6',
+              500: '#f43f5e',
+              600: '#e11d48',
+              700: '#be123c',
+              800: '#9f1239',
+              900: '#881337',
+              950: '#4c0519'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    /* Boutons du bandeau : un seul style ; rouge = fonction en cours d'utilisation */
+    .hb { background: #1e293b; color: #cbd5e1; border-color: #334155; }
+    .hb:hover { background: #334155; color: #f1f5f9; }
+    .hb.hb-on { background: #e11d48; color: #fff; border-color: #f43f5e; box-shadow: 0 4px 14px rgba(225,29,72,.35); }
+    .hb.hb-on:hover { background: #f43f5e; }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .glass-card {
+      background: rgba(30, 41, 59, 0.7);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.05);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-polar-600 selection:text-white">
+
+  <header class="bg-slate-900/90 border-b border-slate-800 sticky top-0 z-40 px-4 py-2.5 flex items-center justify-between">
+    <div class="flex items-center space-x-3 min-w-0">
+      <div class="bg-polar-600 p-2 rounded-lg text-white font-black tracking-wider flex items-center shadow-lg shadow-polar-600/30 shrink-0 whitespace-nowrap">
+        <i data-lucide="activity" class="w-5 h-5 mr-2"></i>
+        <span class="text-sm md:text-base">STAPS REIMS POLAR</span>
+      </div>
+      <div class="hidden lg:block min-w-0 leading-tight">
+        <h2 class="font-bold text-sm text-slate-100 truncate">Moniteur Fréquence Cardiaque Multi-Capteurs</h2>
+        <p class="text-[11px] text-slate-400 truncate">Suivi en direct et analyse des zones d'intensité</p>
+      </div>
+    </div>
+
+    <div class="flex items-center space-x-2">
+      <div id="preSessionTimerDisplay" class="hidden items-center space-x-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-mono">
+        <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+        <span id="preSessionTimerText" class="font-bold text-slate-200">00:00</span>
+        <span id="preSessionHint" class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">FC min</span>
+      </div>
+
+      <div id="sessionTimerDisplay" class="hidden items-center space-x-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-mono">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span id="timerText" class="font-bold text-slate-200">00:00</span>
+        <span id="sessionPhaseBadge" class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Session</span>
+      </div>
+
+      <button id="preSessionButton" onclick="togglePreSession()" title="Mesure simultanée de la FC min (au repos) de tous les utilisateurs connectés : 3 à 5 min recommandées, arrêt possible dès 60 s" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="timer" class="w-4 h-4"></i>
+        <span id="preSessionButtonText">FC MIN</span>
+      </button>
+
+      <button id="tilesToggleButton" onclick="toggleTilesMode()" title="Basculer entre le mode classique (graphique) et l'affichage en vignettes de tous les capteurs" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+        <span id="tilesToggleText">Vignettes</span>
+      </button>
+
+      <button id="mainSessionActionButton" onclick="handleMainSessionAction()" title="Démarrer une session" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <span id="mainSessionIcon" class="inline-flex"><i data-lucide="play" class="w-4 h-4"></i></span>
+        <span id="mainSessionActionText">Session</span>
+      </button>
+
+      <button id="dbButton" onclick="openDbModal()" title="Base de données : sauvegarde des sessions et QR codes étudiants" class="relative hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="database" class="w-4 h-4"></i>
+        <span>Base</span>
+        <span id="dbStatusDot" class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-slate-900" style="background:#64748b"></span>
+      </button>
+
+      <button id="sensorImportButton" onclick="openSensorImportModal()" title="Importer une séance enregistrée dans un capteur (fréquence cardiaque) et générer le bilan" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="bluetooth" class="w-4 h-4"></i>
+        <span class="hidden xl:inline">Importer capteur</span>
+      </button>
+
+      <button id="csvImportButton" onclick="document.getElementById('importCsvInput').click()" title="Importer des séances (CSV Polar Flow ou CSV de l&#39;outil Mac) et générer le bilan" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="upload" class="w-4 h-4"></i>
+        <span class="hidden xl:inline">Importer CSV</span>
+      </button>
+      <input type="file" id="importCsvInput" accept=".csv,text/csv" multiple class="hidden" onchange="handleImportFiles(this)">
+
+      <button onclick="resetEntireSession()" title="Réinitialiser la séance (capteurs et profils conservés)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Mode vignettes : tous les capteurs connectés sur un seul écran -->
+  <style>
+    #tilesGrid .tile{container-type:size;display:flex;flex-direction:column;justify-content:space-between;gap:6px;padding:8px 10px;border:2px solid #334155;border-radius:14px;background:rgba(15,23,42,.94);overflow:hidden;cursor:pointer;min-width:0;min-height:0;transition:border-color .3s}
+    #tilesGrid .tl-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:clamp(10px,min(7cqh,3.2cqw),28px);font-weight:700;color:#e2e8f0;line-height:1.1}
+    #tilesGrid .tl-title{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #tilesGrid .tl-zone{white-space:nowrap;font-weight:700}
+    #tilesGrid .tl-hr{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:1.5cqw;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:900;line-height:1;font-size:clamp(26px,min(36cqh,22cqw),280px)}
+    #tilesGrid .tl-hr small{font-size:.2em;font-weight:600;color:#94a3b8}
+    #tilesGrid .tl-row{display:grid;gap:6px}
+    #tilesGrid .tl-row.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+    #tilesGrid .tl-row.five{grid-template-columns:repeat(5,minmax(0,1fr))}
+    #tilesGrid .tl-cell{background:rgba(2,6,23,.6);border:1px solid #1e293b;border-radius:8px;padding:3px 2px;text-align:center;min-width:0;transition:opacity .3s}
+    #tilesGrid .tl-cell .l{display:block;font-size:clamp(8px,min(4.6cqh,2.2cqw),16px);color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #tilesGrid .tl-cell .v{display:block;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;font-size:clamp(10px,min(7.4cqh,3.4cqw),30px);color:#f1f5f9;white-space:nowrap}
+    #tilesGrid .tl-name{display:none}
+    @container (min-width:560px){ #tilesGrid .tl-name{display:inline} }
+  </style>
+  <style>
+    #userRail { position: fixed; left: 0; bottom: 0; width: 60px; z-index: 20; }
+    @media (min-width: 768px) { main { padding-left: 24px !important; padding-right: 24px !important; width: calc(100% - 60px) !important; max-width: 80rem !important; box-sizing: border-box !important; margin-left: calc(60px + max(0px, (100% - 60px - 80rem) / 2)) !important; margin-right: 0 !important; } }
+    @media (max-width: 767px) { #userRail { display: none; } }
+  </style>
+  <nav id="userRail" class="bg-slate-900/80 border-r border-slate-800 overflow-y-auto py-2" aria-label="Utilisateurs">
+    <div class="text-[9px] text-center text-slate-500 uppercase tracking-wider mb-1.5">Util.</div>
+    <div id="userRailList" class="flex flex-col items-center gap-1.5"></div>
+  </nav>
+
+  <div id="userSpaceModal" class="fixed inset-0 z-[55] bg-slate-950/90 hidden flex flex-col p-2 md:p-4">
+    <div class="flex items-center justify-between max-w-5xl w-full mx-auto mb-2">
+      <span id="userSpaceTitle" class="text-sm font-bold text-slate-100"></span>
+      <button onclick="closeUserSpace()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold border border-slate-700">Fermer</button>
+    </div>
+    <iframe id="userSpaceFrame" title="Espace utilisateur" allow="bluetooth" class="flex-1 w-full max-w-5xl mx-auto rounded-2xl border border-slate-800 bg-slate-950"></iframe>
+  </div>
+
+  <div id="tilesOverlay" class="hidden fixed left-0 right-0 bottom-0 z-30 bg-slate-950 p-2">
+    <div id="tilesGrid" style="display:grid;gap:8px;width:100%;height:100%"></div>
+  </div>
+
+  <main class="flex-1 p-3 md:p-6 max-w-7xl mx-auto w-full space-y-6">
+    <div id="liveMonitorSection" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <h3 class="font-bold text-sm text-slate-200 flex items-center space-x-2 whitespace-nowrap">
+            <i data-lucide="users" class="w-4 h-4 text-polar-500"></i>
+            <span>Utilisateurs Connectés (<span id="connectedCount">0</span>)</span>
+          </h3>
+
+          <div class="flex items-center space-x-1.5 whitespace-nowrap">
+            <button onclick="openConnectModal('mapping')" title="Table de mappage (capteurs ↔ utilisateurs)" class="text-xs bg-polar-600 hover:bg-polar-500 text-white px-2.5 py-1 rounded-lg flex items-center space-x-1 transition">
+              <i data-lucide="table" class="w-3.5 h-3.5"></i>
+              <span>Mappage</span>
+            </button>
+
+            <button onclick="connectPolarSensor()" title="Appairer un nouveau capteur" class="text-xs bg-polar-600 hover:bg-polar-500 text-white px-2.5 py-1 rounded-lg flex items-center space-x-1 transition">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>Appairer</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="studentsGrid" class="space-y-3 max-h-[600px] overflow-y-auto pr-1"></div>
+      </div>
+
+      <div class="lg:col-span-8 space-y-4">
+        <div class="glass-panel p-4 md:p-5 rounded-2xl border border-slate-800 shadow-xl space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div class="flex items-center space-x-3">
+              <span id="activeStudentBadge" class="bg-polar-600/20 text-polar-400 font-mono font-bold text-xs px-2.5 py-1 rounded-lg border border-polar-500/30">n° --</span>
+              <h4 id="activeStudentTitle" class="font-bold text-sm text-slate-100">Aucun utilisateur sélectionné</h4>
+            </div>
+
+            <div class="text-right font-mono">
+              <span id="activeStudentCurrentHr" class="text-xl md:text-2xl font-black text-polar-500">--</span>
+              <span class="text-[10px] text-slate-400 block">BPM Actuel</span>
+            </div>
+          </div>
+
+          <div class="relative w-full h-64 md:h-80 bg-slate-950/50 rounded-xl p-2 border border-slate-800/80">
+            <canvas id="liveStudentChart"></canvas>
+          </div>
+
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-2 pt-2 text-center text-xs">
+            <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
+              <div class="text-[10px] text-slate-400 font-medium">Z1 Sédentaire</div>
+              <div id="zoneBoundZ1" class="font-bold font-mono text-slate-300 text-sm">--</div>
+            </div>
+            <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
+              <div class="text-[10px] text-blue-400 font-medium">Z2 Intensité faible</div>
+              <div id="zoneBoundZ2" class="font-bold font-mono text-blue-300 text-sm">--</div>
+            </div>
+            <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
+              <div class="text-[10px] text-emerald-400 font-medium">Z3 Intensité modérée</div>
+              <div id="zoneBoundZ3" class="font-bold font-mono text-emerald-300 text-sm">--</div>
+            </div>
+            <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
+              <div class="text-[10px] text-amber-400 font-medium">Z4 Forte intensité</div>
+              <div id="zoneBoundZ4" class="font-bold font-mono text-amber-300 text-sm">--</div>
+            </div>
+            <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800 col-span-2 md:col-span-1">
+              <div class="text-[10px] text-rose-400 font-medium">Z5 Très forte intensité</div>
+              <div id="zoneBoundZ5" class="font-bold font-mono text-rose-300 text-sm">--</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-panel p-4 rounded-2xl border border-slate-800 grid grid-cols-3 gap-3 text-center text-xs">
+          <div class="bg-slate-900/60 p-2.5 rounded-xl border border-slate-800/80">
+            <span class="text-[10px] text-slate-400 block">FC Maximale Théorique</span>
+            <span id="physioFcMax" class="font-bold font-mono text-slate-200 text-sm">-- bpm</span>
+          </div>
+          <div class="bg-slate-900/60 p-2.5 rounded-xl border border-slate-800/80">
+            <span class="text-[10px] text-slate-400 block">FC Repos</span>
+            <span id="physioFcRest" class="font-bold font-mono text-slate-200 text-sm">-- bpm</span>
+          </div>
+          <div class="bg-slate-900/60 p-2.5 rounded-xl border border-slate-800/80">
+            <span class="text-[10px] text-slate-400 block">Réserve Fréquence (FCR)</span>
+            <span id="physioFcr" class="font-bold font-mono text-polar-400 text-sm">-- bpm</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="sessionSummarySection" class="hidden glass-panel p-5 md:p-6 rounded-2xl border border-slate-800 shadow-2xl space-y-6">
+      <div class="flex flex-col md:flex-row items-start md:items-center justify-between border-b border-slate-800 pb-4 gap-3">
+        <div>
+          <h3 class="font-bold text-lg text-slate-100 flex items-center space-x-2">
+            <i data-lucide="file-spreadsheet" class="w-5 h-5 text-polar-500"></i>
+            <span>Bilan de session STAPS</span>
+            <span id="sessionTotalDuration" style="margin-left:3rem" class="hidden text-xs font-mono font-semibold bg-slate-800 border border-slate-700 text-slate-100 px-2.5 py-1 rounded-lg"></span>
+          </h3>
+          <p class="text-xs text-slate-400">Temps cumulé et pourcentage dans chaque seuil d'intensité d'activité physique</p>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <span id="bilanFromBaseBadge" class="hidden items-center gap-1.5 text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1.5 rounded-xl" title="Ces sessions sont déjà enregistrées dans la base">
+            <i data-lucide="database" class="w-3.5 h-3.5"></i><span>Session(s) issue(s) de la base</span>
+          </span>
+          <button id="saveBilanButton" onclick="saveBilanToBase()" class="bg-polar-600 hover:bg-polar-500 text-white px-3.5 py-2 rounded-xl text-xs font-semibold shadow transition flex items-center space-x-1.5" title="Enregistrer les sessions de ce bilan dans la base (accessibles aux étudiants par leur QR code)">
+            <i data-lucide="cloud-upload" class="w-4 h-4"></i>
+            <span>Sauvegarder</span>
+          </button>
+          <button onclick="exportCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-xl text-xs font-semibold shadow transition flex items-center space-x-1.5">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Exporter CSV</span>
+          </button>
+          <button onclick="exportPDF()" class="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2 rounded-xl text-xs font-semibold shadow transition flex items-center space-x-1.5">
+            <i data-lucide="file-text" class="w-4 h-4"></i>
+            <span>Exporter PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto rounded-xl border border-slate-800">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-900 text-[10px] text-slate-400 uppercase tracking-wider">
+            <tr>
+              <th class="p-3">Utilisateur / Capteur</th>
+              <th class="p-3">Nom</th>
+              <th class="p-3">Âge / FC Max</th>
+              <th class="p-3">Repos / FCR</th>
+              <th class="p-3">Z1 (Sédentaire)</th>
+              <th class="p-3">Z2 (Intensité faible)</th>
+              <th class="p-3">Z3 (Intensité modérée)</th>
+              <th class="p-3">Z4 (Forte intensité)</th>
+              <th class="p-3">Z5 (Très forte intensité)</th>
+              <th class="p-3">Moy / Max</th>
+            </tr>
+          </thead>
+          <tbody id="summaryTableBody" class="divide-y divide-slate-800/60 bg-slate-950/40"></tbody>
+        </table>
+      </div>
+
+      <div class="space-y-3 pt-2">
+        <h4 class="font-bold text-sm text-slate-200 flex items-center space-x-2">
+          <i data-lucide="line-chart" class="w-4 h-4 text-blue-400"></i>
+          <span>Courbes Individuelles de Fréquence Cardiaque</span>
+        </h4>
+        <div id="individualSummaryChartsGrid" class="grid grid-cols-1 gap-4"></div>
+      </div>
+    </div>
+  </main>
+
+  <div id="connectModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="glass-panel p-6 rounded-2xl max-w-lg w-full space-y-4 border border-slate-700 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
+          <i data-lucide="bluetooth" class="w-5 h-5 text-polar-500"></i>
+          <span>Table d'association (Mappage)</span>
+        </h3>
+        <button onclick="closeConnectModal()" class="text-slate-400 hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      
+
+      
+
+      <div id="modalTabMapping" class="space-y-3 text-xs">
+        <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800 space-y-2">
+          <span class="font-semibold text-slate-300 block">Ajouter ou modifier une correspondance ID Capteur ➔ N° Utilisateur :</span>
+          <div class="grid grid-cols-12 gap-2">
+            <input type="text" id="newMappingSensorId" placeholder="ID (ex: 0D22EC34)" class="col-span-6 bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 uppercase font-mono focus:outline-none focus:border-amber-400">
+            <input type="number" id="newMappingStudentNum" placeholder="N° Utilisateur" min="1" max="99" class="col-span-4 bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono focus:outline-none focus:border-amber-400">
+            <button onclick="addMappingEntry()" class="col-span-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg transition flex items-center justify-center" title="Enregistrer l'association">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-1">
+          <span class="text-[11px] text-slate-400">Associations sauvegardées automatiquement</span>
+          <button onclick="resetDefaultMappings()" class="text-[11px] text-amber-400 hover:text-amber-300 underline font-mono">
+            Réinitialiser associations STAPS
+          </button>
+        </div>
+
+        <div class="max-h-56 overflow-y-auto rounded-lg border border-slate-800">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-slate-900 sticky top-0 text-[10px] text-slate-400 uppercase">
+              <tr>
+                <th class="p-2">ID Capteur</th>
+                <th class="p-2">N° Utilisateur</th>
+                <th class="p-2 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="mappingTableBody" class="divide-y divide-slate-800/60 bg-slate-950/30"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end pt-2 border-t border-slate-800">
+        <button onclick="closeConnectModal()" class="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="importCsvModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="glass-panel p-5 rounded-2xl max-w-2xl w-full space-y-3 border border-slate-700 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
+          <i data-lucide="upload" class="w-5 h-5 text-polar-500"></i>
+          <span id="importModalTitle">Import de séance (CSV Polar Flow)</span>
+        </h3>
+        <button onclick="closeImportModal()" class="text-slate-400 hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p class="text-[11px] text-slate-400 leading-snug">L'âge n'est pas présent dans les fichiers : vérifiez-le pour chaque utilisateur (21 ans par défaut). La FC min proposée est la plus basse FC fiable mesurée dans le fichier ; la FC de repos du profil Polar est indiquée à titre indicatif.</p>
+      <div class="max-h-[55vh] overflow-y-auto">
+        <table class="w-full text-xs">
+          <thead class="text-[10px] uppercase text-slate-500 text-left">
+            <tr><th class="p-1.5 w-16">N°</th><th class="p-1.5">Nom</th><th class="p-1.5 w-20">Âge</th><th class="p-1.5 w-28">FC min</th></tr>
+          </thead>
+          <tbody id="importRows"></tbody>
+        </table>
+      </div>
+      <div class="flex justify-end space-x-2 pt-2 border-t border-slate-800">
+        <button onclick="closeImportModal()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition">Annuler</button>
+        <button onclick="confirmImport()" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold shadow transition">Importer et générer le bilan</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="sensorRecModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="glass-panel p-5 rounded-2xl max-w-2xl w-full space-y-3 border border-slate-700 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
+          <i data-lucide="bluetooth" class="w-5 h-5 text-polar-500"></i>
+          <span>Import depuis le capteur (fréquence cardiaque)</span>
+        </h3>
+        <button onclick="closeSensorImportModal()" class="text-slate-400 hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p class="text-[11px] text-slate-400 leading-snug">Lit les séances enregistrées dans un capteur (lancées avec son bouton ou par l'outil Mac). L'effacement sur le capteur est facultatif (case ci-dessous). Fermez auparavant l'outil de récupération Mac et Polar Flow. Plusieurs capteurs : lisez-les l'un après l'autre, les séances s'ajoutent à la liste du bilan.</p>
+      <div class="flex items-center gap-3">
+        <button id="sensorReadBtn" onclick="readSensorRecordings()" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold shadow transition flex items-center space-x-1.5">
+          <i data-lucide="search" class="w-4 h-4"></i><span>Lire un capteur</span>
+        </button>
+        <span id="sensorRecStatus" class="text-xs text-slate-400"></span>
+      </div>
+      <div id="sensorRecList" class="max-h-[35vh] overflow-y-auto space-y-2"></div>
+      <div class="flex items-center justify-between gap-3">
+        <label class="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer">
+          <input type="checkbox" id="sensorDeleteChk" checked class="mt-0.5 w-4 h-4 accent-rose-600">
+          <span>Effacer du capteur les séances ajoutées (fréquence cardiaque). Une copie CSV est d'abord téléchargée sur cet ordinateur et peut être réimportée avec « Importer CSV ».</span>
+        </label>
+        <button id="sensorAddBtn" onclick="addSelectedSensorSessions()" class="hidden px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-100 border border-slate-700 rounded-lg text-xs font-semibold transition">Ajouter les séances cochées</button>
+      </div>
+      <div id="sensorBasket" class="bg-slate-900/60 border border-slate-800 rounded-xl p-2.5"></div>
+      <details class="text-[11px] text-slate-500">
+        <summary class="cursor-pointer">Journal technique</summary>
+        <pre id="sensorRecLog" class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap bg-slate-950/70 rounded-lg p-2 font-mono"></pre>
+      </details>
+      <div class="flex justify-end space-x-2 pt-2 border-t border-slate-800">
+        <button onclick="closeSensorImportModal()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition">Fermer</button>
+        <button id="sensorBuildBtn" onclick="buildSensorBilan()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold shadow transition">Générer le bilan (0)</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="dbModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="glass-panel p-5 rounded-2xl max-w-3xl w-full space-y-3 border border-slate-700 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
+          <i data-lucide="database" class="w-5 h-5 text-polar-500"></i>
+          <span>Base de données · sessions et QR codes</span>
+        </h3>
+        <button onclick="closeDbModal(true)" title="Fermer et revenir à l'espace enseignant" class="text-slate-400 hover:text-slate-200"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="dbModalBody" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <div id="qrModal" class="fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if(event.target===this)closeQrModal()">
+    <div class="bg-white text-slate-900 p-6 rounded-2xl max-w-sm w-full text-center space-y-3 shadow-2xl">
+      <div class="text-xs font-bold text-rose-700 tracking-wide">STAPS REIMS POLAR</div>
+      <div id="qrModalTitle" class="font-bold text-lg"></div>
+      <div id="qrModalImg" class="flex justify-center"></div>
+      <div id="qrModalLink" class="text-[10px] font-mono text-slate-500 break-all select-all"></div>
+      <button onclick="closeQrModal()" class="px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold">Fermer</button>
+    </div>
+  </div>
+
+  <div id="editStudentModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="glass-panel p-6 rounded-2xl max-w-md w-full space-y-4 border border-slate-700 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
+          <i data-lucide="user-cog" class="w-5 h-5 text-polar-500"></i>
+          <span>Édition Profil Utilisateur</span>
+        </h3>
+        <button onclick="closeEditStudentModal()" class="text-slate-400 hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <input type="hidden" id="editStudentTargetId">
+      <div class="text-[11px] bg-slate-950/70 border border-slate-800 rounded-lg px-2 py-1.5 text-slate-300">
+        <div class="flex items-center justify-between gap-2">
+          <span id="sensorDiag">--</span>
+          <span class="flex items-center gap-2">
+            <button type="button" id="excludeSensorBtn" onclick="toggleExcludeSensor()" class="text-[10px] px-2 py-0.5 rounded border border-slate-700 text-slate-300 hover:border-rose-500/50 hover:text-rose-300">Exclure ce capteur</button>
+            <button type="button" onclick="window.__diagDetails = !window.__diagDetails" class="text-[10px] text-slate-400 hover:text-slate-200 underline">détails</button>
+          </span>
+        </div>
+        <div id="sensorDiagDetails" class="hidden mt-1 font-mono text-[10px] text-slate-400 leading-snug"></div>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">N° Utilisateur :</label>
+            <input type="number" id="editStudentNum" min="1" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono focus:outline-none focus:border-polar-500">
+          </div>
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">ID Capteur :</label>
+            <input type="text" id="editSensorId" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono uppercase focus:outline-none focus:border-polar-500">
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-medium text-slate-300 mb-1">Nom / Prénom :</label>
+          <input type="text" id="editStudentName" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 focus:outline-none focus:border-polar-500">
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">Âge :</label>
+            <input type="number" id="editStudentAge" oninput="updateGellishPreview()" min="10" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 focus:outline-none focus:border-polar-500">
+          </div>
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">FC Repos :</label>
+            <input type="number" id="editStudentRest" placeholder="vide = mesurée avec le bouton FC MIN" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 focus:outline-none focus:border-polar-500">
+          </div>
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">FC Max (Gellish) :</label>
+            <input type="number" id="editStudentMax" readonly tabindex="-1" title="Calculée automatiquement : 207 − 0,7 × âge" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-slate-400 font-mono cursor-not-allowed focus:outline-none">
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-3 border-t border-slate-800">
+        <button onclick="disconnectCurrentStudent()" class="px-3 py-2 bg-rose-900/40 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 rounded-lg text-xs font-semibold transition flex items-center space-x-1">
+          <i data-lucide="unlink" class="w-3.5 h-3.5"></i>
+          <span>Déconnecter</span>
+        </button>
+
+        <div class="flex items-center space-x-2">
+          <button onclick="closeEditStudentModal()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition">Annuler</button>
+          <button onclick="saveStudentEdits()" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold shadow transition">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const ZONES = [
+      { name: 'Z1', color: '#94a3b8' },
+      { name: 'Z2', color: '#3b82f6' },
+      { name: 'Z3', color: '#10b981' },
+      { name: 'Z4', color: '#f59e0b' },
+      { name: 'Z5', color: '#f43f5e' }
+    ];
+
+    const STUDENT_COLORS = [
+      '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6',
+      '#06b6d4', '#f97316', '#14b8a6', '#a855f7', '#6366f1'
+    ];
+
+    const DEFAULT_MAPPINGS = {
+      '0D22EC34': 2,
+      '0D23C134': 3,
+      '0D22F43F': 4,
+      '0D230B3A': 7,
+      '0D22D63B': 8,
+      '0D22F631': 9,
+      '0D232035': 10
+    };
+
+    const LOCAL_STORAGE_KEY = 'staps_polar_sensor_mapping_v2';
+
+    const state = {
+      students: [],
+      activeStudentId: null,
+      sessionPhase: 'INACTIVE',
+      sessionSeconds: 0,
+      preSessionRunning: true,
+      sensorMapping: loadStoredMappings()
+    };
+
+    let liveChartInstance = null;
+    let summaryCharts = {};
+    let preSessionIntervals = {};
+    let preSessionTimers = {};
+
+    function loadStoredMappings() {
+      try {
+        const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Object.keys(parsed).length > 0) return parsed;
+        }
+      } catch (e) {
+        console.warn("Impossible de charger les associations locales", e);
+      }
+      return { ...DEFAULT_MAPPINGS };
+    }
+
+    function saveStoredMappings() {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state.sensorMapping));
+      } catch (e) {
+        console.warn("Impossible de sauvegarder les associations locales", e);
+      }
+    }
+
+    // Après un import de séance, seul le bilan est affiché (le suivi en direct est masqué)
+    function hideLiveSection() {
+      const el = document.getElementById('liveMonitorSection');
+      if (el) el.classList.add('hidden');
+    }
+    function showLiveSection() {
+      const el = document.getElementById('liveMonitorSection');
+      if (el) el.classList.remove('hidden');
+    }
+
+    // Durée lisible : mm:ss, ou h:mm:ss à partir d'une heure
+    function formatTotalDuration(totalSeconds) {
+      const h = Math.floor(totalSeconds / 3600);
+      const m = Math.floor((totalSeconds % 3600) / 60).toString().padStart(2, '0');
+      const s = (totalSeconds % 60).toString().padStart(2, '0');
+      return h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`;
+    }
+
+    function formatDuration(totalSeconds) {
+      const mins = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+      const secs = (totalSeconds % 60).toString().padStart(2, '0');
+      return `${mins}:${secs}`;
+    }
+
+    function showToast(message, type = 'info') {
+      const toast = document.createElement('div');
+      let bg = 'bg-slate-900 border-slate-700 text-slate-100';
+      if (type === 'success') bg = 'bg-emerald-950 border-emerald-500/40 text-emerald-200';
+      if (type === 'error') bg = 'bg-rose-950 border-rose-500/40 text-rose-200';
+
+      toast.className = `fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl border shadow-xl text-xs font-medium transition flex items-center space-x-2 ${bg}`;
+      toast.innerHTML = `<span>${message}</span>`;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 3500);
+    }
+
+    function extractSensorId(rawName) {
+      if (!rawName) return 'INCONNU';
+
+      const clean = rawName.toUpperCase().trim();
+      const normalized = clean.replace(/O/g, '0');
+
+      for (const key of Object.keys(state.sensorMapping)) {
+        const normKey = key.toUpperCase().replace(/O/g, '0');
+        if (normalized.includes(normKey)) return normKey;
+      }
+
+      const match = clean.match(/([A-Z0-9]{8})/);
+      if (match) return match[1].replace(/O/g, '0');
+
+      return clean.replace(/[^A-Z0-9]/g, '').replace(/O/g, '0');
+    }
+
+    function getStudentNumberForSensor(sensorId) {
+      const cleanId = extractSensorId(sensorId);
+
+      if (state.sensorMapping[cleanId] !== undefined) return state.sensorMapping[cleanId];
+
+      for (const [key, num] of Object.entries(state.sensorMapping)) {
+        const normKey = key.toUpperCase().replace(/O/g, '0');
+        if (cleanId.includes(normKey)) return num;
+      }
+
+      const usedNumbers = state.students.map(s => s.studentNumber);
+      for (let i = 1; i <= 99; i++) {
+        if (!usedNumbers.includes(i)) return i;
+      }
+      return state.students.length + 1;
+    }
+
+    function registerMappingEntry(sensorId, studentNum) {
+      const cleanId = extractSensorId(sensorId);
+      const num = parseInt(studentNum, 10);
+
+      if (cleanId && !isNaN(num)) {
+        state.sensorMapping[cleanId] = num;
+        saveStoredMappings();
+        applyMappingsToExistingStudents();
+      }
+    }
+
+    function applyMappingsToExistingStudents() {
+      state.students.forEach(student => {
+        if (!student.sensorId) return;
+        const mappedNum = getStudentNumberForSensor(student.sensorId);
+        if (mappedNum && student.studentNumber !== mappedNum) {
+          student.studentNumber = mappedNum;
+          if (student.name.startsWith('Utilisateur n°')) {
+            student.name = `Utilisateur n°${mappedNum}`;
+          }
+        }
+      });
+
+      renderStudentsGrid();
+      if (state.activeStudentId) {
+        updateLiveChart();
+        updatePhysioFrame();
+      }
+    }
+
+    function resetDefaultMappings() {
+      state.sensorMapping = { ...DEFAULT_MAPPINGS };
+      saveStoredMappings();
+      renderMappingTable();
+      applyMappingsToExistingStudents();
+      showToast("Associations réinitialisées aux valeurs STAPS par défaut.", "info");
+    }
+
+    function openConnectModal(tab = 'connect') {
+      document.getElementById('connectModal').classList.remove('hidden');
+      switchModalTab(tab);
+    }
+
+    function closeConnectModal() {
+      document.getElementById('connectModal').classList.add('hidden');
+    }
+
+    function switchModalTab() {
+      renderMappingTable();   // la fenêtre ne contient plus que la table d'association
+    }
+
+    function renderMappingTable() {
+      const tbody = document.getElementById('mappingTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      const entries = Object.entries(state.sensorMapping);
+
+      if (entries.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" class="p-3 text-center text-slate-500 italic">Aucune association enregistrée</td></tr>';
+        return;
+      }
+
+      entries.sort((a, b) => a[1] - b[1]).forEach(([sensorId, studentNum]) => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-900/60';
+        tr.innerHTML = `
+          <td class="p-2 font-mono font-bold text-amber-400">${sensorId}</td>
+          <td class="p-2 font-mono font-semibold text-slate-200">Utilisateur n° ${studentNum}</td>
+          <td class="p-2 text-right">
+            <button onclick="removeMappingEntry('${sensorId}')" class="text-rose-400 hover:text-rose-300 p-1" title="Supprimer l'association">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      lucide.createIcons();
+    }
+
+    function addMappingEntry() {
+      const sensorInput = document.getElementById('newMappingSensorId');
+      const numInput = document.getElementById('newMappingStudentNum');
+      const rawSensorId = sensorInput.value.trim();
+      const num = parseInt(numInput.value, 10);
+
+      if (!rawSensorId || isNaN(num)) {
+        showToast("Veuillez saisir un ID capteur et un numéro d'utilisateur valide.", "error");
+        return;
+      }
+
+      const cleanId = extractSensorId(rawSensorId);
+      registerMappingEntry(cleanId, num);
+      sensorInput.value = '';
+      numInput.value = '';
+      renderMappingTable();
+      showToast(`Association [${cleanId} ➔ Utilisateur n°${num}] enregistrée.`, "success");
+    }
+
+    function removeMappingEntry(sensorId) {
+      delete state.sensorMapping[sensorId];
+      saveStoredMappings();
+      renderMappingTable();
+      applyMappingsToExistingStudents();
+      showToast("Association supprimée.", "info");
+    }
+
+    // Formule de Gellish : FC max = 207 − 0,7 × âge
+    function calcFcMaxGellish(age) {
+      return Math.round(207 - (0.7 * age));
+    }
+
+    // Met à jour la FC max affichée dans la modale quand l'âge change
+    function updateGellishPreview() {
+      const age = parseInt(document.getElementById('editStudentAge').value, 10);
+      const st = state.students.find(x => x.id === document.getElementById('editStudentTargetId').value);
+      const field = document.getElementById('editStudentMax');
+      if (st && st.fcMaxMeasured > 0) { field.value = st.fcMaxMeasured; field.title = 'FC max mesurée (profil de l\'utilisateur)'; return; }
+      field.title = 'Calculée automatiquement : 207 − 0,7 × âge';
+      field.value = (!isNaN(age) && age > 0) ? calcFcMaxGellish(age) : '';
+    }
+
+    function calculateZones(student) {
+      // FC max mesurée (profil de l'utilisateur) prioritaire sur la FC max théorique de Gellish
+      const fcMax = student.fcMaxMeasured > 0 ? student.fcMaxMeasured : calcFcMaxGellish(student.age || 21);
+      const fcRest = student.fcRest || 0;
+
+      student.fcMax = fcMax;
+      student.fcRest = fcRest;
+
+      if (fcRest <= 0) {
+        student.fcr = 0;
+        student.thresholds = null;
+        return;
+      }
+
+      const fcr = Math.max(10, fcMax - fcRest);
+      student.fcr = fcr;
+
+      student.thresholds = {
+        Z1: Math.round((fcr * 0.20) + fcRest),
+        Z2: Math.round((fcr * 0.40) + fcRest),
+        Z3: Math.round((fcr * 0.60) + fcRest),
+        Z4: Math.round((fcr * 0.85) + fcRest),
+        Z5: fcMax
+      };
+    }
+
+    function getKarvonenZone(student, hr) {
+      if (!student.thresholds || !student.fcRest || student.fcRest <= 0) {
+        return ZONES[0];
+      }
+
+      const t = student.thresholds;
+      if (hr < t.Z1) return ZONES[0];
+      if (hr < t.Z2) return ZONES[1];
+      if (hr < t.Z3) return ZONES[2];
+      if (hr < t.Z4) return ZONES[3];
+      return ZONES[4];
+    }
+
+    function updatePhysioFrame() {
+      updatePhysioFrameBase();
+      showRestMeasurementState();
+    }
+
+    function updatePhysioFrameBase() {
+      const student = state.students.find(s => s.id === state.activeStudentId);
+
+      const fcMaxEl = document.getElementById('physioFcMax');
+      const fcRestEl = document.getElementById('physioFcRest');
+      const fcrEl = document.getElementById('physioFcr');
+
+      const z1El = document.getElementById('zoneBoundZ1');
+      const z2El = document.getElementById('zoneBoundZ2');
+      const z3El = document.getElementById('zoneBoundZ3');
+      const z4El = document.getElementById('zoneBoundZ4');
+      const z5El = document.getElementById('zoneBoundZ5');
+
+      if (!student) {
+        fcMaxEl.innerText = '-- bpm';
+        fcRestEl.innerText = '-- bpm';
+        fcrEl.innerText = '-- bpm';
+        z1El.innerText = '--';
+        z2El.innerText = '--';
+        z3El.innerText = '--';
+        z4El.innerText = '--';
+        z5El.innerText = '--';
+        return;
+      }
+
+      fcMaxEl.innerText = student.fcMax + ' bpm';
+
+      if (student.fcRest && student.fcRest > 0 && student.thresholds) {
+        fcRestEl.innerText = student.fcRest + ' bpm';
+        fcrEl.innerText = student.fcr + ' bpm';
+
+        const t = student.thresholds;
+        z1El.innerText = `< ${t.Z1} bpm`;
+        z2El.innerText = `${t.Z1} - ${t.Z2} bpm`;
+        z3El.innerText = `${t.Z2} - ${t.Z3} bpm`;
+        z4El.innerText = `${t.Z3} - ${t.Z4} bpm`;
+        z5El.innerText = `> ${t.Z4} bpm`;
+      } else {
+        fcRestEl.innerText = '-- bpm';
+        fcrEl.innerText = '-- bpm';
+        z1El.innerText = '--';
+        z2El.innerText = '--';
+        z3El.innerText = '--';
+        z4El.innerText = '--';
+        z5El.innerText = '--';
+      }
+    }
+
+    function renderStudentsGrid() {
+      const grid = document.getElementById('studentsGrid');
+      const countEl = document.getElementById('connectedCount');
+      if (!grid) return;
+
+      countEl.innerText = state.students.length;
+
+      if (!state.students.length) {
+        grid.innerHTML = `
+          <div class="glass-card p-6 rounded-2xl text-center space-y-3 text-slate-500">
+            <i data-lucide="bluetooth-off" class="w-8 h-8 mx-auto stroke-1 text-slate-600"></i>
+            <p class="text-xs">Aucun capteur connecté. Cliquez sur le bouton "Appairer".</p>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      grid.innerHTML = '';
+      const sorted = [...state.students].sort((a, b) => a.studentNumber - b.studentNumber);
+
+      sorted.forEach((student, index) => {
+        const color = STUDENT_COLORS[index % STUDENT_COLORS.length];
+        const isActive = student.id === state.activeStudentId;
+
+        const card = document.createElement('div');
+        card.className = `glass-card p-3.5 rounded-2xl border cursor-pointer transition flex items-center justify-between ${
+          isActive ? 'border-polar-500 bg-slate-900/90 shadow-lg shadow-polar-950/50' : 'border-slate-800 hover:border-slate-700 bg-slate-900/50'
+        }`;
+
+        card.onclick = () => {
+          state.activeStudentId = student.id;
+          renderStudentsGrid();
+          updateLiveChart();
+          updatePhysioFrame();
+        };
+
+        card.innerHTML = `
+          <div class="flex items-center space-x-3 overflow-hidden">
+            <div class="w-3 h-3 rounded-full shrink-0" style="background-color: ${color}"></div>
+            <div class="overflow-hidden">
+              <div class="flex items-center space-x-2">
+                <span class="font-mono font-bold text-xs bg-polar-600/20 text-polar-400 px-1.5 py-0.5 rounded border border-polar-500/30">N° ${student.studentNumber}</span>
+                <span class="font-semibold text-xs text-slate-200 truncate">${student.name}</span>
+              </div>
+              <div class="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+                ID Capteur: <strong class="text-slate-300">${student.sensorId || 'Virtuel'}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center space-x-3 shrink-0">
+            <div class="text-right font-mono">
+              <span id="card_hr_${student.id}" class="text-sm font-bold text-polar-400">${student.currentHr || '--'}</span>
+              <span class="text-[9px] text-slate-400 block">BPM</span>
+            </div>
+            <button onclick="event.stopPropagation(); openEditStudentModal('${student.id}')" class="text-slate-400 hover:text-slate-200 p-1" title="Modifier le profil">
+              <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        `;
+
+        grid.appendChild(card);
+      });
+
+      lucide.createIcons();
+    }
+
+    function openEditStudentModal(studentId) {
+      const student = state.students.find(s => s.id === studentId);
+      if (!student) return;
+
+      document.getElementById('editStudentTargetId').value = student.id;
+      document.getElementById('editStudentNum').value = student.studentNumber;
+      document.getElementById('editSensorId').value = student.sensorId || '';
+      document.getElementById('editStudentName').value = student.name;
+      document.getElementById('editStudentAge').value = student.age;
+      document.getElementById('editStudentRest').value = student.fcRest || '';
+      updateGellishPreview();
+
+      document.getElementById('editStudentModal').classList.remove('hidden');
+    }
+
+    function closeEditStudentModal() {
+      document.getElementById('editStudentModal').classList.add('hidden');
+    }
+
+    function saveStudentEdits() {
+      const studentId = document.getElementById('editStudentTargetId').value;
+      const student = state.students.find(s => s.id === studentId);
+      if (!student) return;
+
+      const newNum = parseInt(document.getElementById('editStudentNum').value, 10) || student.studentNumber;
+      const rawSensorId = document.getElementById('editSensorId').value.trim();
+      const cleanSensorId = extractSensorId(rawSensorId);
+
+      student.studentNumber = newNum;
+      student.sensorId = cleanSensorId;
+      student.name = document.getElementById('editStudentName').value.trim() || `Utilisateur n°${student.studentNumber}`;
+      student.age = parseInt(document.getElementById('editStudentAge').value, 10) || 21;
+      student.fcMax = calcFcMaxGellish(student.age);
+      calculateZones(student);
+
+      const restValue = document.getElementById('editStudentRest').value;
+      if (restValue !== '') {
+        const parsedRest = parseInt(restValue, 10);
+        const keepMeasured = (student.restPhase === 'done' && parsedRest === student.fcRest);
+        if (!isNaN(parsedRest) && parsedRest > 0) {
+          student.fcRest = parsedRest;
+          if (!keepMeasured) student.restPhase = 'manual'; // FC min saisie à la main : conservée lors des pré-sessions suivantes
+          calculateZones(student);
+        }
+      }
+
+      applyRestChoiceAfterSave(student, restValue);
+
+      if (cleanSensorId) {
+        registerMappingEntry(cleanSensorId, newNum);
+      }
+
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+
+      closeEditStudentModal();
+      showToast("Profil utilisateur mis à jour.", "success");
+    }
+
+    function disconnectCurrentStudent() {
+      const studentId = document.getElementById('editStudentTargetId').value;
+      const student = state.students.find(s => s.id === studentId);
+
+      if (student && student.characteristic) {
+        try { student.characteristic.stopNotifications(); } catch (e) {}
+      }
+
+      if (preSessionIntervals[studentId]) {
+        clearInterval(preSessionIntervals[studentId]);
+        delete preSessionIntervals[studentId];
+      }
+      if (preSessionTimers[studentId]) {
+        clearInterval(preSessionTimers[studentId]);
+        delete preSessionTimers[studentId];
+      }
+
+      state.students = state.students.filter(s => s.id !== studentId);
+
+      if (state.activeStudentId === studentId) {
+        state.activeStudentId = state.students.length > 0 ? state.students[0].id : null;
+      }
+
+      closeEditStudentModal();
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+      showToast("Capteur déconnecté.", "info");
+    }
+
+    function initLiveChart() {
+      const canvas = document.getElementById('liveStudentChart');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      if (liveChartInstance) liveChartInstance.destroy();
+
+      liveChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [{
+            label: 'FC (BPM)',
+            data: [],
+            borderColor: '#f43f5e',
+            backgroundColor: 'rgba(244, 63, 94, 0.1)',
+            borderWidth: 2,
+            fill: true,
+            tension: 0.3,
+            pointRadius: 0,
+            pointHoverRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          scales: {
+            x: {
+              grid: { color: 'rgba(255,255,255,0.05)' },
+              ticks: { color: '#64748b', font: { size: 10 } }
+            },
+            y: {
+              min: 40,
+              max: 210,
+              grid: { color: 'rgba(255,255,255,0.05)' },
+              ticks: { color: '#64748b', font: { size: 10 } }
+            }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    function updateLiveChart() {
+      if (!liveChartInstance) return;
+
+      const student = state.students.find(s => s.id === state.activeStudentId);
+      const badge = document.getElementById('activeStudentBadge');
+      const title = document.getElementById('activeStudentTitle');
+
+      if (!student) {
+        badge.innerText = 'n° --';
+        const hrBoxEmpty = document.getElementById('activeStudentCurrentHr');
+        if (hrBoxEmpty) hrBoxEmpty.innerText = '--';
+        title.innerText = 'Aucun utilisateur sélectionné';
+        liveChartInstance.data.labels = [];
+        liveChartInstance.data.datasets[0].data = [];
+        liveChartInstance.options.plugins.annotation = { annotations: {} };   // efface aussi les lignes de seuils
+        liveChartInstance.update();
+        return;
+      }
+
+      badge.innerText = `n° ${student.studentNumber}`;
+      const hrBox = document.getElementById('activeStudentCurrentHr');
+      if (hrBox) hrBox.innerText = (student.hasRealHr && student.currentHr) ? student.currentHr : '--';
+      title.innerText = student.name;
+
+      const labels = student.history.map(h => {
+        const m = Math.floor(h.time / 60).toString().padStart(2, '0');
+        const s = (h.time % 60).toString().padStart(2, '0');
+        return `${m}:${s}`;
+      });
+
+      const data = student.history.map(h => h.hr);
+
+      liveChartInstance.data.labels = labels;
+      liveChartInstance.data.datasets[0].data = data;
+
+      const t = student.thresholds || {};
+      liveChartInstance.options.plugins.annotation = {
+        annotations: {
+          z1Line: { type: 'line', yMin: t.Z1 || 0, yMax: t.Z1 || 0, borderColor: '#94a3b8', borderWidth: 1, borderDash: [3,3] },
+          z2Line: { type: 'line', yMin: t.Z2 || 0, yMax: t.Z2 || 0, borderColor: '#3b82f6', borderWidth: 1, borderDash: [3,3] },
+          z3Line: { type: 'line', yMin: t.Z3 || 0, yMax: t.Z3 || 0, borderColor: '#10b981', borderWidth: 1, borderDash: [3,3] },
+          z4Line: { type: 'line', yMin: t.Z4 || 0, yMax: t.Z4 || 0, borderColor: '#f59e0b', borderWidth: 1, borderDash: [3,3] },
+          z5Line: { type: 'line', yMin: t.Z5 || 0, yMax: t.Z5 || 0, borderColor: '#f43f5e', borderWidth: 1, borderDash: [3,3] }
+        }
+      };
+
+      liveChartInstance.update();
+    }
+
+    // ===== Canal PPI (Polar Measurement Data) : contact avec la peau =====
+    const PMD_SERVICE = 'fb005c80-02e7-f387-1cad-8acd2d8df0c8';
+    const PMD_CONTROL = 'fb005c81-02e7-f387-1cad-8acd2d8df0c8';
+    const PMD_DATA = 'fb005c82-02e7-f387-1cad-8acd2d8df0c8';
+    const PPI_STALE_MS = 15000;     // plus aucun intervalle depuis 15 s alors que le PPI fonctionnait : capteur considéré comme non porté
+
+    async function startPpiStream(server, student) {
+      student.skin = { state: 'démarrage', supported: null, contact: null, at: 0, started: false, error: '', requestedAt: 0 };
+      try {
+        const svc = await server.getPrimaryService(PMD_SERVICE);
+        const cp = await svc.getCharacteristic(PMD_CONTROL);
+        const data = await svc.getCharacteristic(PMD_DATA);
+        await cp.startNotifications();
+        cp.addEventListener('characteristicvaluechanged', e => {
+          const v = e.target.value;
+          if (v.byteLength >= 4 && v.getUint8(0) === 0xF0 && v.getUint8(1) === 0x02) {
+            const err = v.getUint8(3);
+            const ok = err === 0 || err === 6;   // 6 = mesure déjà démarrée (connexion précédente)
+            if (!student.skin.started) student.skin.state = ok ? 'en attente des premiers intervalles (≈ 20 s)' : `refusé par le capteur (code ${err})`;
+            if (!ok) student.skin.error = `code ${err}`;
+          }
+        });
+        await data.startNotifications();
+        data.addEventListener('characteristicvaluechanged', e => handlePpiFrame(student, e.target.value));
+        await cp.writeValue(new Uint8Array([0x02, 0x03]));   // démarrer la mesure PPI
+        student.skin.requestedAt = Date.now();
+        student.skinChars = { cp, data };
+      } catch (e) {
+        student.skin.state = 'indisponible';
+        student.skin.error = e && e.message || 'erreur';
+        console.warn('Canal PPI indisponible', e);
+      }
+    }
+
+    // Trame PPI : type (1 octet) + horodatage (8) + type de trame (1), puis 6 octets par intervalle :
+    // FC, intervalle (ms), erreur estimée (ms), drapeaux (bit 1 = contact peau, bit 2 = contact géré)
+    function handlePpiFrame(student, v) {
+      if (v.byteLength < 10 || v.getUint8(0) !== 0x03) return;
+      for (let i = 10; i + 5 < v.byteLength; i += 6) {
+        const flags = v.getUint8(i + 5);
+        student.skin.supported = !!(flags & 0x04);
+        student.skin.contact = !!(flags & 0x02);
+        student.skin.lastPpi = v.getUint16(i + 1, true);
+        student.skin.lastErr = v.getUint16(i + 3, true);      // erreur estimée de l'intervalle (ms)
+        student.skin.lastBlocker = !!(flags & 0x01);          // mesure perturbée (mouvement, mauvais signal)
+        (student.skin.log = student.skin.log || []).push(`${v.getUint16(i + 1, true)}/${v.getUint16(i + 3, true)}${flags & 0x01 ? 'B' : ''}${flags & 0x02 ? 'c' : ''}`);
+        if (student.skin.log.length > 8) student.skin.log.shift();
+        student.skin.at = Date.now();
+        student.skin.started = true;
+        const ppi = v.getUint16(i + 1, true), ppErr = v.getUint16(i + 3, true), frameHr = v.getUint8(i);
+            student.skin.noContactRun = (student.skin.supported && !student.skin.contact) ? (student.skin.noContactRun || 0) + 1 : 0;   // pulsations sans contact d'affilée
+            const coherent = ppi >= 300 && ppi <= 2000 && (!frameHr || Math.abs(60000 / ppi - frameHr) <= 15);
+            // une vraie mesure a toujours une petite incertitude (erreur ≠ 0) et un intervalle proche du précédent (< 30 % d'écart)
+            const steady = student.skin.prevPpi ? Math.abs(ppi - student.skin.prevPpi) / student.skin.prevPpi < 0.3 : true;
+            student.skin.prevPpi = ppi;
+            (student.skin.errLog = student.skin.errLog || []).push(ppErr); if (student.skin.errLog.length > 10) student.skin.errLog.shift();
+            // pulsation retenue : contact signalé et erreur ≠ 0. La qualité (perturbation, erreur élevée) n'entre plus en compte :
+            // un capteur porté peut envoyer longtemps des pulsations perturbées (vu sur vos captures).
+            const reliable = (!student.skin.supported || student.skin.contact) && ppErr > 0;
+            student.skin.goodRun = reliable ? (student.skin.goodRun || 0) + 1 : 0;   // pulsations fiables d'affilée
+            (student.skin.relLog = student.skin.relLog || []).push(reliable); if (student.skin.relLog.length > 20) student.skin.relLog.shift();
+            if (reliable) { (student.skin.hits = student.skin.hits || []).push(Date.now()); student.skin.lastGoodAt = Date.now(); if (student.skin.hits.length > 30) student.skin.hits.shift(); }
+        student.skin.state = 'actif';
+      }
+    }
+
+    // Le capteur est-il porté ? true / false / null (on ne sait pas encore)
+    const PPI_FIRST_MS = 25000;     // aucune pulsation 35 s après le démarrage du canal : capteur considéré comme non porté
+    function isWorn(student) {
+      const k = student && student.skin;
+      if (!k) return null;
+      if (student.excluded) return false;                        // exclu à la main par l'enseignant
+      if (!k.started) return (k.requestedAt && !k.error && Date.now() - k.requestedAt > PPI_FIRST_MS) ? false : null;   // aucune pulsation après l'appairage : non porté
+      const now = Date.now();
+      // Non porté : seulement sur des signaux sans ambiguïté
+      if (now - k.at > PPI_STALE_MS) return false;                    // plus aucune pulsation
+      if ((k.noContactRun || 0) >= 5) { k.confirmed = false; return false; }   // 5 pulsations d'affilée sans contact
+      const errs = k.errLog || [];
+      if (errs.length >= 5 && errs.filter(e => e === 0).length / errs.length >= 0.6) { k.confirmed = false; return false; }   // erreurs à 0 : signature d'un capteur posé
+      // Porté : au moins 3 pulsations avec contact en 8 s (quelle que soit leur qualité)
+      const hits8 = (k.hits || []).filter(t => now - t < 8000).length;
+      if (hits8 >= 3) { k.confirmed = true; return true; }
+      if (k.confirmed && now - (k.lastGoodAt || 0) < 15000) return true;   // pulsations momentanément espacées : on garde la FC
+      return null;
+    }
+
+    // FC « en paliers » (inventée par un capteur posé) : sur la fenêtre, FC identique à la seconde précédente
+    // au moins `ratio` du temps, ou écart total ≤ 2 bpm
+    function hrIsFlat(h, ms, minN, ratio) {
+      const now = Date.now();
+      const v = (h && h.recentHr || []).filter(x => now - x.t < ms).map(x => x.hr);
+      if (v.length < minN) return false;
+      let same = 0;
+      for (let i = 1; i < v.length; i++) if (v[i] === v[i - 1]) same++;
+      return same / (v.length - 1) >= ratio || Math.max(...v) - Math.min(...v) <= 2;
+    }
+    // FC strictement constante (± 1 bpm) : FC figée d'un capteur posé (une FC au repos fait au moins des paliers de 2-3 bpm)
+    function hrIsConstant(h, ms) {
+      const now = Date.now();
+      const v = (h && h.recentHr || []).filter(x => now - x.t < ms).map(x => x.hr);
+      return v.length >= 10 && Math.max(...v) - Math.min(...v) <= 1;
+    }
+    function hrIsVarying(h, ms) {
+      const now = Date.now();
+      return (h && h.recentHr || []).filter(x => now - x.t < ms).length >= 6 && !hrIsFlat(h, ms, 6, 0.75);
+    }
+
+    // Diagnostic : dernière trame Bluetooth reçue (contact, intervalles RR, valeur brute)
+    const rawFrames = {};
+    function recordRawFrame(studentId, value) {
+      const flags = value.getUint8(0);
+      const is16 = flags & 0x01;
+      const hr = is16 ? value.getUint16(1, true) : value.getUint8(1);
+      let off = is16 ? 3 : 2;
+      if (flags & 0x08) off += 2;                       // énergie dépensée
+      const rr = [];
+      if (flags & 0x10) for (let i = off; i + 1 < value.byteLength; i += 2) rr.push(Math.round(value.getUint16(i, true) / 1024 * 1000));
+      const prev = rawFrames[studentId] || { values: [] };
+      const values = prev.values.concat(hr).slice(-10);
+      rawFrames[studentId] = { at: Date.now(), flags, hr, rr, values,
+        supported: !!(flags & 0x04), detected: !!(flags & 0x02) };
+    }
+    // Exclusion manuelle (capteur posé qui imiterait un capteur porté) : FC ni affichée ni enregistrée
+    function toggleExcludeSensor() {
+      const id = document.getElementById('editStudentTargetId').value;
+      const st = state.students.concat(state.liveBackup || []).find(x => x.id === id);
+      if (!st) return;
+      st.excluded = !st.excluded;
+      if (st.excluded) showNoHr(st);
+      showToast(st.excluded ? `Capteur n°${st.studentNumber} exclu : sa FC n'est plus affichée ni enregistrée.` : `Capteur n°${st.studentNumber} réintégré.`, 'info');
+      renderStudentsGrid();
+    }
+
+    function ppiDiagLine(st) {
+      const k = st && st.skin;
+      if (!k) return '<br>Canal PPI : non démarré (réappairez le capteur avec cette version)';
+      const w = isWorn(st);
+      const age = k.at ? Math.round((Date.now() - k.at) / 1000) + ' s' : '--';
+      return `<br>Canal PPI : <b>${escHtml(k.state)}</b>${k.started ? ` · contact peau géré : <b>${k.supported ? 'oui' : 'non'}</b> · contact peau : <b>${k.contact ? 'oui' : 'non'}</b> · dernier intervalle : ${k.lastPpi} ms, il y a ${age}` : ''}`
+        + `<br>➜ Capteur porté : <b>${w === true ? 'oui' : (w === false ? 'NON (FC ignorée)' : 'indéterminé')}</b>`;
+    }
+
+    setInterval(() => {
+      const el = document.getElementById('sensorDiag');
+      const modal = document.getElementById('editStudentModal');
+      if (!el || !modal || modal.classList.contains('hidden')) return;
+      const id = document.getElementById('editStudentTargetId').value;
+      const f = rawFrames[id];
+      const st = state.students.concat(state.liveBackup || []).find(x => x.id === id);
+      if (!f || !st || !st.characteristic) { el.innerHTML = 'Capteur : <b>aucun signal reçu</b>'; return; }
+      const w = isWorn(st);
+      const k = st.skin || {};
+      const exBtn = document.getElementById('excludeSensorBtn');
+      if (exBtn) exBtn.textContent = st.excluded ? 'Réintégrer ce capteur' : 'Exclure ce capteur';
+      if (st.excluded) { el.innerHTML = 'Capteur <b class="text-rose-400">exclu</b> : FC ni affichée ni enregistrée'; return; }
+      el.innerHTML = w === true ? 'Capteur porté : <b class="text-emerald-400">oui</b>'
+        : (w === false ? 'Capteur porté : <b class="text-rose-400">non</b> — FC ignorée'
+          : `Capteur porté : <b class="text-amber-300">vérification…</b>${k.state === 'indisponible' || k.error ? ' (contact non vérifiable : réappairez le capteur)' : ''}`);
+      // détails techniques (lien « détails »), utiles en cas de doute
+      const det = document.getElementById('sensorDiagDetails');
+      if (det) {
+        det.classList.toggle('hidden', !window.__diagDetails);
+        det.innerHTML = `FC brute ${f.hr} · 10 dernières : ${f.values.join(' ')}<br>`
+          + `canal PPI : ${escHtml(k.state || 'non démarré')}${k.error ? ' (' + escHtml(k.error) + ')' : ''}`
+          + (k.started ? `<br>contact peau géré : ${k.supported ? 'oui' : 'non'} · contact peau : ${k.contact ? 'oui' : 'non'} · dernier intervalle : ${k.lastPpi} ms, il y a ${Math.round((Date.now() - k.at) / 1000)} s`
+            + `<br>erreur estimée : ${k.lastErr} ms · mesure perturbée : ${k.lastBlocker ? 'oui' : 'non'} · pulsations en 10 s : ${(k.hits || []).filter(t => Date.now() - t < 10000).length}`
+            + `<br>8 dernières (intervalle/erreur, B = perturbée, c = contact) : ${(k.log || []).join('  ')}` : '');
+      }
+    }, 1000);
+
+    // Lecture d'une mesure Bluetooth : null si le capteur n'est pas porté (pas de contact avec la peau ou valeur 0)
+    function readValidHr(value) {
+      const flags = value.getUint8(0);
+      const hr = (flags & 0x1) ? value.getUint16(1, true) : value.getUint8(1);
+      const contactSupported = !!(flags & 0x04), contactDetected = !!(flags & 0x02);
+      if (contactSupported && !contactDetected) return null;
+      return hr >= 30 && hr <= 230 ? hr : null;
+    }
+
+    // Port confirmé : les secondes provisoires sont gardées
+    function confirmProvisional(student) {
+      student.history.forEach(h => { if (h.prov) delete h.prov; });
+      student.hrProvisional = false;
+    }
+    // Capteur non porté : les secondes provisoires sont effacées de la session
+    function purgeProvisional(student) {
+      if (student.history.some(h => h.prov)) {
+        student.history = student.history.filter(h => !h.prov);
+        if (student.id === state.activeStudentId) updateLiveChart();
+      }
+      student.hrProvisional = false;
+    }
+
+    function showNoHr(student, mark) {
+      if (!mark) { purgeProvisional(student); student.hrProvisional = false; }
+      student.currentHr = null;
+      const txt = mark || '--';
+      const activeCardHr = document.getElementById('activeStudentCurrentHr');
+      if (student.id === state.activeStudentId && activeCardHr) activeCardHr.innerText = txt;
+      const cardHrEl = document.getElementById(`card_hr_${student.id}`);
+      if (cardHrEl) {
+        cardHrEl.innerText = txt;
+        cardHrEl.title = mark ? 'Recherche de la FC : vérification que le capteur est porté (≈ 15-25 s)' : 'Pas de mesure : capteur non porté ou sans contact avec la peau';
+      }
+    }
+
+    // Canal de contact démarré mais aucune pulsation encore reçue : on attend la confirmation avant d'utiliser la FC
+    function wornPending(student) {
+      const k = student && student.skin;
+      return !!(k && k.requestedAt && !k.error && isWorn(student) === null);
+    }
+
+    function handleHeartRateValue(studentId, value) {
+      const hrRead = readValidHr(value);
+      recordRawFrame(studentId, value);
+      const holder = state.students.concat(state.liveBackup || []).find(x => x.id === studentId);
+      if (holder && hrRead != null) { (holder.recentHr = holder.recentHr || []).push({ t: Date.now(), hr: hrRead }); if (holder.recentHr.length > 40) holder.recentHr.shift(); }
+      const student = state.students.find(s => s.id === studentId);
+      if (!student) {
+        // capteur mis de côté pendant l'affichage d'un bilan : FC actuelle tenue à jour, rien n'est enregistré
+        const kept = (state.liveBackup || []).find(s => s.id === studentId);
+        if (kept) { kept.currentHr = (isWorn(kept) === false || wornPending(kept)) ? null : hrRead; kept.lastHrAt = hrRead ? Date.now() : kept.lastHrAt; if (hrRead) kept.hasRealHr = true; }
+        return;
+      }
+
+      if (hrRead == null || isWorn(student) === false) { showNoHr(student); return; }   // capteur non porté : rien n'est affiché, le provisoire est effacé
+      // Port pas encore confirmé (calibration du capteur, ≈ 15-25 s) : « ? » affiché, aucune valeur montrée ni enregistrée
+      if (wornPending(student)) { student.hrProvisional = true; showNoHr(student, '?'); return; }
+      student.hrProvisional = false;
+      const pending = false;
+      const hr = hrRead;
+      student.currentHr = hr;
+      student.hasRealHr = true;
+      student.lastHrAt = Date.now();
+      const cardTitleEl = document.getElementById(`card_hr_${student.id}`);
+      if (cardTitleEl) cardTitleEl.title = '';
+
+      // Enregistrer le minimum durant la pré-session automatique
+      if (false) { // désactivé : la FC repos est désormais déterminée par la mesure de 30 s (beginRestMeasurement)
+        student.preSessionMinHr = hr;
+        // Mettre à jour immédiatement les seuils si une FC min plus basse est trouvée
+        student.fcRest = hr;
+        calculateZones(student);
+        updatePhysioFrame();
+        updateLiveChart();
+      }
+
+      const activeCardHr = document.getElementById('activeStudentCurrentHr');
+      if (student.id === state.activeStudentId && activeCardHr) {
+        activeCardHr.innerText = pending ? `${hr}?` : hr;
+      }
+
+      const cardHrEl = document.getElementById(`card_hr_${student.id}`);
+      if (cardHrEl) {
+        cardHrEl.innerText = pending ? `${hr}? bpm` : `${hr} bpm`;
+        cardHrEl.title = pending ? 'FC en cours de vérification (capteur porté ?) : gardée si le port est confirmé, effacée sinon' : '';
+      }
+
+      const zone = getKarvonenZone(student, hr);
+      const entry = { time: state.sessionSeconds, hr, zone: zone.name, phase: state.sessionPhase };
+      if (pending) entry.prov = true;
+      student.history.push(entry);
+
+      if (student.id === state.activeStudentId) {
+        updateLiveChart();
+      }
+    }
+
+    async function connectPolarSensor() {
+      if (!navigator.bluetooth) {
+        showToast("L'API Web Bluetooth n'est pas supportée par votre navigateur (utilisez Chrome ou Edge).", "error");
+        return;
+      }
+
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: ['heart_rate'] }],
+          optionalServices: ['0000180d-0000-1000-8000-00805f9b34fb', PMD_SERVICE]
+        });
+
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService('heart_rate');
+        const characteristic = await service.getCharacteristic('heart_rate_measurement');
+
+        await characteristic.startNotifications();
+
+        const rawName = device.name || 'Polar Sensor';
+        const sensorId = extractSensorId(rawName);
+        const studentNum = getStudentNumberForSensor(sensorId);
+
+        let student = state.students.find(s => s.sensorId === sensorId);
+        if (!student) {
+          student = {
+            id: 'student_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+            sensorId,
+            studentNumber: studentNum,
+            name: `Utilisateur n°${studentNum}`,
+            age: 21,
+            fcMax: calcFcMaxGellish(21),
+            fcRest: 0,
+            fcr: 0,
+            currentHr: null,   // aucune FC tant qu'aucune mesure valide n'est reçue
+            preSessionMinHr: 999,
+            history: [],
+            zonesTime: { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 },
+            characteristic,
+            thresholds: null
+          };
+          state.students.push(student);
+        } else {
+          student.characteristic = characteristic;
+        }
+
+        if (!state.activeStudentId) state.activeStudentId = student.id;
+
+        // Profil enregistré par l'utilisateur (âge, FC min, FC max mesurée) : repris automatiquement
+        await refreshProfilesQuietly();
+        applyProfileToStudent(student);
+
+        // LANCER LA PRÉ-SESSION AUTOMATIQUE EN ARRIÈRE-PLAN
+        startAutoPreSessionSilent(student.id);
+
+        characteristic.addEventListener('characteristicvaluechanged', (event) => {
+          handleHeartRateValue(student.id, event.target.value);
+        });
+
+        // Canal PPI Polar : indique le contact avec la peau (le signal FC standard ne le fait pas sur Verity Sense)
+        startPpiStream(server, student);
+
+        renderStudentsGrid();
+        updateLiveChart();
+        updatePhysioFrame();
+        closeConnectModal();
+        showToast(`Capteur ${sensorId} connecté (Utilisateur n°${studentNum}) !`, "success");
+
+      } catch (err) {
+        console.error("Bluetooth connection error:", err);
+        showToast("Connexion Bluetooth annulée ou échouée.", "error");
+      }
+    }
+
+    
+
+    // PRÉ-SESSION AUTOMATIQUE EN ARRIÈRE-PLAN (avec affichage du temps)
+    // ===== Mesure automatique de la FC de repos (FC min) sur 30 s =====
+    const REST_MEASURE_SECONDS = 30;
+
+    // FC de repos fiable : plus petite moyenne glissante sur 5 mesures (limite l'effet d'une valeur aberrante)
+    function computeReliableRest(samples) {
+      if (samples.length < 5) {
+        return Math.round(samples.reduce((a, b) => a + b, 0) / samples.length);
+      }
+      let best = Infinity;
+      for (let i = 0; i <= samples.length - 5; i++) {
+        const avg = samples.slice(i, i + 5).reduce((a, b) => a + b, 0) / 5;
+        if (avg < best) best = avg;
+      }
+      return Math.round(best);
+    }
+
+    // ===== Pré-session pilotée par un bouton (Démarrer / Terminer) =====
+    // Pendant la pré-session : FC repos, FC réserve et seuils ne sont pas affichés.
+    // Ils sont calculés au clic sur « Terminer la pré-session ».
+    state.preSession = { active: false, seconds: 0 };
+
+    // Appelée à la connexion d'un capteur ou après édition du profil : plus aucune mesure automatique
+    function beginRestMeasurement(student, restart) {
+      if (student.restPhase && !restart) return;   // déjà initialisé (ex : reconnexion du même capteur)
+      student.restSamples = [];
+
+      if (state.sessionPhase === 'MAIN_SESSION') {
+        // Pas de mesure "au repos" pendant l'effort : la FC min doit être saisie à la main
+        student.restPhase = 'manual-required';
+        showToast('Séance en cours : saisissez la FC min de cet utilisateur manuellement.', 'info');
+      } else {
+        // Le capteur rejoint la pré-session si elle est en cours, sinon il attend la prochaine
+        student.restPhase = state.preSession.active ? 'measuring' : 'waiting';
+        student.fcRest = 0;
+        calculateZones(student);
+      }
+
+      if (!restart) openEditStudentModal(student.id);   // ouverture automatique du paramétrage à la connexion
+      renderStudentsGrid();
+      updatePhysioFrame();
+    }
+
+    function startAutoPreSessionSilent(studentId) {
+      const student = state.students.find(s => s.id === studentId);
+      if (!student) return;
+      beginRestMeasurement(student, false);
+    }
+
+    // Après enregistrement du profil : FC min saisie => déjà prise en compte ; FC min vide => calculée en fin de pré-session
+    function applyRestChoiceAfterSave(student, restValue) {
+      const manual = restValue !== '' && parseInt(restValue, 10) > 0;
+      if (manual) return;
+      if (student.restPhase === 'measuring') return;           // pré-session en cours : il en fait partie
+      if (state.sessionPhase === 'MAIN_SESSION') return;       // pas de mesure au repos pendant l'effort
+      beginRestMeasurement(student, true);
+    }
+
+    // Calcule la FC min d'un utilisateur à partir des mesures de la pré-session
+    function finishRestMeasurement(student) {
+      if (!student.restSamples || !student.restSamples.length) return false;
+      student.fcRest = computeReliableRest(student.restSamples);
+      student.restPhase = 'done';
+      calculateZones(student);
+
+      // Si la fenêtre de paramétrage de cet utilisateur est ouverte avec une FC min vide, on la renseigne
+      const modal = document.getElementById('editStudentModal');
+      const restField = document.getElementById('editStudentRest');
+      if (modal && !modal.classList.contains('hidden') &&
+          document.getElementById('editStudentTargetId').value === student.id &&
+          restField && restField.value === '') {
+        restField.value = student.fcRest;
+      }
+      return true;
+    }
+
+    // Pendant la pré-session : FC max visible, le reste en attente
+    function showRestMeasurementState() {
+      const student = state.students.find(s => s.id === state.activeStudentId);
+      if (!student || student.restPhase !== 'measuring') return;
+      const restEl = document.getElementById('physioFcRest');
+      if (restEl) restEl.innerText = 'Mesure…';
+      ['physioFcr', 'zoneBoundZ1', 'zoneBoundZ2', 'zoneBoundZ3', 'zoneBoundZ4', 'zoneBoundZ5'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = '…';
+      });
+    }
+
+    // Affichage de la durée et état du bouton
+    function updatePreSessionUi() {
+      const active = state.preSession.active;
+      const display = document.getElementById('preSessionTimerDisplay');
+      const timerEl = document.getElementById('preSessionTimerText');
+      const btn = document.getElementById('preSessionButton');
+      const btnText = document.getElementById('preSessionButtonText');
+
+      if (display) display.classList.toggle('hidden', !active);
+      if (timerEl) timerEl.innerText = formatDuration(state.preSession.seconds);
+      if (btnText) btnText.innerText = 'FC MIN';
+      const hint = document.getElementById('preSessionHint');
+      if (hint && active) {
+        const sec = state.preSession.seconds;
+        hint.innerText = sec < FCMIN_MIN_SECONDS ? `FC min · arrêt dans ${formatDuration(FCMIN_MIN_SECONDS - sec)}`
+          : (sec < FCMIN_RECOMMENDED_SECONDS ? 'FC min · 3 à 5 min conseillées' : 'FC min · arrêt auto à 5:00');
+      }
+      if (btn) btn.title = active ? 'Terminer la mesure de FC min (possible dès 60 s ; 3 à 5 min recommandées)' : 'Mesure simultanée de la FC min (au repos) de tous les utilisateurs connectés : 3 à 5 min recommandées, arrêt possible dès 60 s';
+      refreshHeaderButtons();
+    }
+
+    // FC MIN : mêmes règles que dans l'espace utilisateur (arrêt possible dès 60 s, 3 à 5 min recommandées, arrêt automatique à 5 min)
+    const FCMIN_MIN_SECONDS = 60, FCMIN_RECOMMENDED_SECONDS = 180, FCMIN_MAX_SECONDS = 300;
+
+    function togglePreSession() {
+      if (!state.preSession.active) { startPreSession(); return; }
+      const left = FCMIN_MIN_SECONDS - state.preSession.seconds;
+      if (left > 0) { showToast(`Mesure de FC min : encore ${left} s avant de pouvoir terminer (3 à 5 min recommandées).`, 'info'); return; }
+      endPreSession();
+    }
+
+    function startPreSession() {
+      if (isImportMode()) return;
+      if (state.sessionPhase === 'MAIN_SESSION') {
+        showToast('Impossible de mesurer la FC min pendant une session.', 'error');
+        return;
+      }
+      if (!state.students.length) {
+        showToast("Connectez d'abord au moins un capteur.", 'info');
+        return;
+      }
+
+      state.preSession.active = true;
+      state.preSession.seconds = 0;
+
+      let measured = 0;
+      state.students.forEach(student => {
+        if (student.restPhase === 'manual') return;   // FC min saisie à la main : conservée
+        student.restSamples = [];
+        student.restPhase = 'measuring';
+        student.fcRest = 0;
+        calculateZones(student);
+        measured++;
+      });
+
+      updatePreSessionUi();
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+      showToast(`Mesure de FC min démarrée (${measured} utilisateur(s)) : au repos, allongé, sans bouger. 3 à 5 min recommandées (arrêt possible dès 60 s).`, 'info');
+    }
+
+    function endPreSession() {
+      state.preSession.active = false;
+
+      const missing = [];
+      let done = 0;
+      state.students.forEach(student => {
+        if (student.restPhase !== 'measuring') return;
+        if (finishRestMeasurement(student)) {
+          done++;
+        } else {
+          student.restPhase = 'manual-required';
+          missing.push(student.name);
+        }
+      });
+
+      updatePreSessionUi();
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+
+      const short = state.preSession.seconds < FCMIN_RECOMMENDED_SECONDS
+        ? ` Mesure de ${formatDuration(state.preSession.seconds)}, plus courte que les 3 à 5 min recommandées : valeurs à confirmer.` : '';
+      if (missing.length) {
+        showToast(`Mesure de FC min terminée. Aucun signal pour : ${missing.join(', ')} (saisir la FC min dans le profil).${short}`, 'error');
+      } else {
+        showToast(`Mesure de FC min terminée : FC min et seuils calculés (${done} utilisateur(s)).${short}`, short ? 'info' : 'success');
+      }
+    }
+
+    // Horloge (1 s) : durée de la pré-session et recueil de la FC des utilisateurs en cours de mesure
+    setInterval(() => {
+      if (!state.preSession.active) return;
+      state.preSession.seconds++;
+      if (state.preSession.seconds >= FCMIN_MAX_SECONDS) { endPreSession(); return; }   // arrêt automatique à 5 min
+
+      state.students.forEach(student => {
+        if (student.restPhase !== 'measuring') return;
+        // Capteur réel : on attend une vraie mesure ; capteur simulé : FC courante
+        if (!student.characteristic || student.hasRealHr) {
+          const hr = student.currentHr;
+          if (hr >= 30 && hr <= 220 && !student.hrProvisional) student.restSamples.push(hr);   // pas de FC « ? » dans la FC min
+        }
+      });
+
+      updatePreSessionUi();
+    }, 1000);
+
+    // Au démarrage de la séance principale : on termine proprement la pré-session éventuelle
+    function stopAllPresessions() {
+      Object.keys(preSessionIntervals).forEach(studentId => {
+        clearInterval(preSessionIntervals[studentId]);
+        delete preSessionIntervals[studentId];
+      });
+
+      if (state.preSession.active) endPreSession();
+
+      // Utilisateurs sans FC min : saisie manuelle nécessaire
+      const without = state.students.filter(s => !(s.fcRest > 0));
+      without.forEach(s => { if (s.restPhase === 'waiting') s.restPhase = 'manual-required'; });
+      if (without.length) {
+        showToast(`${without.length} utilisateur(s) sans FC min : saisissez-la dans leur profil.`, 'info');
+      }
+
+      state.preSessionRunning = false;
+    }
+
+    // ===== Jauge d'activité physique (>= seuil 3 : Z3 + Z4 + Z5) =====
+    function getActivityRecommendationMinutes(student) {
+      const age = Number(student.age);
+      return (Number.isFinite(age) && age > 0 && age < 18) ? 60 : 30;
+    }
+
+    function buildActivityGaugeHtml(student) {
+      const z = student.zonesTime || {};
+      const sec = (z.Z3 || 0) + (z.Z4 || 0) + (z.Z5 || 0);                       // cumul Z3 + Z4 + Z5
+      const totalSec = Object.values(z).reduce((a, b) => a + b, 0);               // durée de la session (toutes zones)
+      const targetMin = getActivityRecommendationMinutes(student);
+      const targetSec = targetMin * 60;
+      const raw = Math.round((sec / targetSec) * 100);
+      const pct = Math.min(100, raw);
+      const ratio = totalSec > 0 ? Math.round((sec / totalSec) * 100) : 0;       // part de la session en activité >= modérée
+      const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
+
+      const fillCls = raw >= 100 ? 'bg-emerald-400' : (raw >= 50 ? 'bg-sky-400' : 'bg-amber-400');
+      const txtCls = raw >= 100 ? 'text-emerald-400' : (raw >= 50 ? 'text-sky-400' : 'text-amber-400');
+      const status = raw >= 100
+        ? (sec > targetSec ? `Objectif dépassé : +${fmt(sec - targetSec)}` : 'Objectif atteint')
+        : `Encore ${fmt(targetSec - sec)} pour l'objectif`;
+
+      return `
+        <div class="shrink-0 flex flex-row items-stretch gap-6 md:gap-8">
+          <div class="w-44 flex flex-col justify-between text-center">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 leading-tight">Activité physique<br>modérée à très forte</div>
+            <div class="flex items-stretch justify-center gap-3 flex-1 my-2 min-h-[110px]">
+              <div class="relative w-6 rounded-full bg-slate-800 border border-slate-700 overflow-hidden">
+                <div class="absolute bottom-0 left-0 right-0 ${fillCls}" style="height:${pct}%"></div>
+              </div>
+              <div class="flex flex-col justify-center items-start text-left">
+                <span class="font-mono font-black text-xl text-slate-100 leading-none">${fmt(sec)}</span>
+                <span class="text-xs text-slate-400 mt-1">sur ${targetMin} min</span>
+                <span class="text-sm font-bold ${txtCls}">${raw}%</span>
+              </div>
+            </div>
+            <div class="text-xs font-semibold leading-tight ${txtCls}">${status}</div>
+          </div>
+
+          <div class="w-36 flex flex-col justify-center items-center text-center border-l border-slate-800 pl-6 md:pl-8">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 leading-tight">Ratio d'activité<br>modérée à très forte</div>
+            <div class="font-mono font-black text-3xl text-polar-400 mt-2 leading-none">${ratio}%</div>
+            <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-2">
+              <div class="h-full bg-polar-500" style="width:${ratio}%"></div>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-2 leading-tight">${fmt(sec)} d'activité<br>sur ${fmt(totalSec)} de session</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function generateSessionSummary() {
+      const summarySection = document.getElementById('sessionSummarySection');
+      const tableBody = document.getElementById('summaryTableBody');
+      const chartsGrid = document.getElementById('individualSummaryChartsGrid');
+
+      summarySection.classList.remove('hidden');
+      tableBody.innerHTML = '';
+      chartsGrid.innerHTML = '';
+
+      Object.keys(summaryCharts).forEach(key => {
+        if (summaryCharts[key]) summaryCharts[key].destroy();
+      });
+      summaryCharts = {};
+
+      if (!state.students.length) return;
+
+      // Durée totale de la séance = temps cumulé dans toutes les zones (utilisateur le plus long si les durées diffèrent)
+      const durations = state.students.map(s => s.history.filter(h => h.phase === 'MAIN_SESSION').length);
+      const maxDur = Math.max(...durations);
+      const minDur = Math.min(...durations);
+      const durBadge = document.getElementById('sessionTotalDuration');
+      if (durBadge) {
+        durBadge.innerText = 'Durée totale : ' + formatTotalDuration(maxDur) +
+          (minDur !== maxDur ? ' (de ' + formatTotalDuration(minDur) + ' à ' + formatTotalDuration(maxDur) + ' selon les utilisateurs)' : '');
+        durBadge.classList.remove('hidden');
+      }
+
+      const sorted = [...state.students].sort((a, b) => a.studentNumber - b.studentNumber);
+
+      sorted.forEach(student => {
+        student.zonesTime = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 };
+
+        student.history.forEach(h => {
+          if (h.phase === 'MAIN_SESSION' && student.zonesTime[h.zone] !== undefined) {
+            student.zonesTime[h.zone]++;
+          }
+        });
+
+        const totalSeconds = Object.values(student.zonesTime).reduce((a, b) => a + b, 0) || 1;
+
+        const hrs = student.history.filter(h => h.phase === 'MAIN_SESSION').map(h => h.hr);
+        const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '--';
+        const maxHr = hrs.length ? Math.max(...hrs) : '--';
+
+        const formatZone = (seconds) => {
+          const pct = Math.round((seconds / totalSeconds) * 100);
+          const m = Math.floor(seconds / 60);
+          const s = (seconds % 60).toString().padStart(2, '0');
+          return `${m}:${s} (${pct}%)`;
+        };
+
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-slate-800/60 hover:bg-slate-900/40';
+        tr.innerHTML = `
+          <td class="p-2.5 font-mono font-bold text-emerald-400">N° ${student.studentNumber}<br><span class="text-[10px] text-slate-500 font-normal">${student.sensorId || 'N/A'}</span></td>
+          <td class="p-2.5 font-semibold text-slate-200">${student.name}</td>
+          <td class="p-2.5 text-slate-300">${student.age} ans / <span class="text-amber-400 font-semibold">${student.fcMax}</span></td>
+          <td class="p-2.5 text-slate-300">${student.fcRest} / <span class="font-semibold text-slate-400">${student.fcr}</span></td>
+          <td class="p-2.5 font-mono text-slate-300">${formatZone(student.zonesTime.Z1)}</td>
+          <td class="p-2.5 font-mono text-blue-400">${formatZone(student.zonesTime.Z2)}</td>
+          <td class="p-2.5 font-mono text-emerald-400">${formatZone(student.zonesTime.Z3)}</td>
+          <td class="p-2.5 font-mono text-amber-400">${formatZone(student.zonesTime.Z4)}</td>
+          <td class="p-2.5 font-mono text-rose-400">${formatZone(student.zonesTime.Z5)}</td>
+          <td class="p-2.5 font-mono font-semibold text-slate-200">${avgHr} / ${maxHr} bpm</td>
+        `;
+        tableBody.appendChild(tr);
+
+        const card = document.createElement('div');
+        card.className = 'glass-card p-3 rounded-xl border border-slate-800 space-y-2';
+        const canvasId = `summary_chart_${student.id}`;
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between text-xs font-semibold">
+            <span class="text-slate-200">Utilisateur n°${student.studentNumber}${student.activity ? ` <span class="text-polar-400">(${escHtml(student.activity)})</span>` : ''}</span>
+            <span class="text-slate-400 font-mono text-[10px]">Moy: ${avgHr} | Max: ${maxHr}</span>
+          </div>
+          <div class="flex flex-col md:flex-row items-stretch gap-4 md:gap-8">
+            <div class="relative flex-1 min-w-0 h-56">
+              <canvas id="${canvasId}"></canvas>
+            </div>
+            ${buildActivityGaugeHtml(student)}
+          </div>
+        `;
+
+        chartsGrid.appendChild(card);
+
+        setTimeout(() => {
+          const canvas = document.getElementById(canvasId);
+          if (!canvas) return;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+
+          const labels = student.history.map(h => {
+            const m = Math.floor(h.time / 60).toString().padStart(2, '0');
+            const s = (h.time % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+          });
+
+          const data = student.history.map(h => h.hr);
+
+          const t = student.thresholds || {};
+          const annotations = {};
+          if (Number.isFinite(t.Z1)) annotations.z1Line = { type: 'line', yMin: t.Z1, yMax: t.Z1, borderColor: '#94a3b8', borderWidth: 1, borderDash: [3,3] };
+          if (Number.isFinite(t.Z2)) annotations.z2Line = { type: 'line', yMin: t.Z2, yMax: t.Z2, borderColor: '#3b82f6', borderWidth: 1, borderDash: [3,3] };
+          if (Number.isFinite(t.Z3)) annotations.z3Line = { type: 'line', yMin: t.Z3, yMax: t.Z3, borderColor: '#10b981', borderWidth: 1, borderDash: [3,3] };
+          if (Number.isFinite(t.Z4)) annotations.z4Line = { type: 'line', yMin: t.Z4, yMax: t.Z4, borderColor: '#f59e0b', borderWidth: 1, borderDash: [3,3] };
+          if (Number.isFinite(t.Z5)) annotations.z5Line = { type: 'line', yMin: t.Z5, yMax: t.Z5, borderColor: '#f43f5e', borderWidth: 1, borderDash: [3,3] };
+
+          summaryCharts[student.id] = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [{
+                label: 'FC',
+                data,
+                borderColor: '#f43f5e',
+                backgroundColor: 'rgba(244,63,94,0.08)',
+                borderWidth: 1.5,
+                fill: true,
+                tension: 0.25,
+                pointRadius: 1
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                x: { ticks: { color: '#64748b', font: { size: 9 } } },
+                y: { min: 40, max: 210, ticks: { color: '#64748b', font: { size: 9 } } }
+              },
+              plugins: {
+                legend: { display: false },
+                annotation: { annotations }
+              }
+            }
+          });
+        }, 50);
+      });
+    }
+
+    // LE VRAI DÉMARRAGE DE SESSION PRINCIPAL
+    function handleMainSessionAction() {
+      if (isImportMode()) { resetSessionKeepSensors(); return; }   // après un import : retour au mode instantané, sans lancer de séance
+      if (state.sessionPhase === 'INACTIVE' || state.sessionPhase === 'FINISHED') {
+        if (!state.students.length) {
+          showToast("Connectez d'abord au moins un capteur pour démarrer une session.", 'info');
+          return;
+        }
+        // Pas de session tant que la mesure de FC min est en cours
+        if (state.preSession && state.preSession.active) {
+          showToast("Terminez d'abord la mesure FC MIN (bouton FC MIN), puis démarrez la session.", 'error');
+          return;
+        }
+        // Pas de session sans FC min : les zones d'intensité seraient fausses
+        const noRest = state.students.filter(s => !s.imported && !(s.fcRest > 0));
+        if (noRest.length) {
+          const list = noRest.map(s => `n°${s.studentNumber}`).sort((a, b) => parseInt(a.slice(2)) - parseInt(b.slice(2))).join(', ');
+          showToast(`Session non démarrée : FC min inconnue pour ${list}. Mesurez-la avec le bouton FC MIN, saisissez-la dans le profil (⚙), ou déconnectez ce capteur.`, 'error');
+          noRest.forEach(s => { const c = document.getElementById(`card_hr_${s.id}`); if (c) { const card = c.closest('.glass-card'); if (card) { card.classList.add('ring-2', 'ring-rose-500'); setTimeout(() => card.classList.remove('ring-2', 'ring-rose-500'), 4000); } } });
+          return;
+        }
+        // Arrêter les pré-sessions
+        stopAllPresessions();
+
+        state.sessionPhase = 'MAIN_SESSION';
+        state.sessionStartedAt = Date.now();
+        state.sessionSeconds = 0;
+
+        state.students.forEach(student => {
+          student.history = [];
+          student.zonesTime = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 };
+        });
+
+        document.getElementById('sessionTimerDisplay').classList.remove('hidden');
+        document.getElementById('sessionPhaseBadge').innerText = 'Session en cours';
+        document.getElementById('sessionSummarySection').classList.add('hidden');
+
+        const btn = document.getElementById('mainSessionActionButton');
+        refreshHeaderButtons();
+
+        showLiveSection();
+        updateLiveChart();       // courbe de la séance précédente effacée
+        renderStudentsGrid();
+        updatePhysioFrame();
+        showToast('Session principale démarrée !', 'success');
+        return;
+      }
+
+      if (state.sessionPhase === 'MAIN_SESSION') {
+        state.sessionPhase = 'FINISHED';
+        document.getElementById('sessionPhaseBadge').innerText = 'Terminée';
+        document.getElementById('sessionTimerDisplay').classList.add('hidden');
+
+        const btn = document.getElementById('mainSessionActionButton');
+        refreshHeaderButtons();
+
+        generateSessionSummary();
+        showToast('Séance terminée et bilan généré.', 'success');
+        return;
+      }
+
+      if (state.sessionPhase === 'FINISHED') {
+        resetSessionKeepSensors();
+      }
+    }
+
+    function resetSessionKeepSensors() {
+      purgeImportedStudents();
+      state.sessionPhase = 'INACTIVE';
+      state.sessionSeconds = 0;
+
+      document.getElementById('sessionTimerDisplay').classList.add('hidden');
+      document.getElementById('sessionSummarySection').classList.add('hidden');
+
+      state.students.forEach(student => {
+        student.history = [];
+        student.zonesTime = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 };
+      });
+
+      const btn = document.getElementById('mainSessionActionButton');
+      refreshHeaderButtons();
+
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+      showLiveSection();
+      showToast('Nouvelle session prête. Capteurs conservés.', 'info');
+
+      // Relancer les pré-sessions automatiques
+      state.preSessionRunning = true;
+      state.students.forEach(student => {
+        if (student.fcRest <= 0) {
+          startAutoPreSessionSilent(student.id);
+        }
+      });
+    }
+
+    function resetEntireSession() {
+      if (!confirm("Réinitialiser la séance ? Les données de séance affichées (courbes, bilan, chronomètre) seront effacées. Les capteurs restent connectés et les informations des utilisateurs (âge, FC min…) sont conservées.")) return;
+
+      purgeImportedStudents();   // les utilisateurs issus d'un import ne sont pas conservés comme capteurs connectés
+      // Efface uniquement les données de séance ; capteurs et profils sont conservés
+      state.students.forEach(student => {
+        student.history = [];
+        student.zonesTime = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 };
+      });
+
+      state.sessionPhase = 'INACTIVE';
+      state.sessionSeconds = 0;
+      state.preSessionRunning = true;
+
+      // Bilan de séance : on détruit les graphiques et on vide le tableau
+      Object.keys(summaryCharts).forEach(key => {
+        if (summaryCharts[key]) summaryCharts[key].destroy();
+      });
+      summaryCharts = {};
+      document.getElementById('summaryTableBody').innerHTML = '';
+      document.getElementById('individualSummaryChartsGrid').innerHTML = '';
+
+      document.getElementById('sessionTimerDisplay').classList.add('hidden');
+      document.getElementById('sessionSummarySection').classList.add('hidden');
+
+      const btn = document.getElementById('mainSessionActionButton');
+      refreshHeaderButtons();
+
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+      showLiveSection();
+      showToast('Séance réinitialisée : capteurs et profils conservés.', 'info');
+    }
+
+    // ===== Import de séances au format CSV Polar Flow (un fichier = un utilisateur) =====
+    let pendingImports = [];
+
+    function splitCsvLine(line) {
+      const out = [];
+      let cur = '', inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') { inQ = !inQ; }
+        else if (ch === ',' && !inQ) { out.push(cur); cur = ''; }
+        else { cur += ch; }
+      }
+      out.push(cur);
+      return out;
+    }
+
+    // Début de séance Polar Flow : colonnes « Date » (JJ-MM-AAAA) et « Start time » (HH:MM:SS), heure locale
+    function polarFlowStart(info) {
+      const d = (info['Date'] || '').match(/(\d{1,2})[-./](\d{1,2})[-./](\d{4})/) || null;
+      const iso = (info['Date'] || '').match(/(\d{4})-(\d{2})-(\d{2})/);
+      const t = (info['Start time'] || '').match(/(\d{1,2}):(\d{2}):(\d{2})/);
+      let y, mo, da;
+      if (iso) { y = +iso[1]; mo = +iso[2]; da = +iso[3]; } else if (d) { y = +d[3]; mo = +d[2]; da = +d[1]; } else return null;
+      return new Date(y, mo - 1, da, t ? +t[1] : 0, t ? +t[2] : 0, t ? +t[3] : 0).getTime();
+    }
+
+    function parsePolarFlowCsv(text, fileName) {
+      const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+      const head = splitCsvLine(lines[0] || '');
+      const vals = splitCsvLine(lines[1] || '');
+      const info = {};
+      head.forEach((h, i) => { info[h.trim()] = (vals[i] || '').trim(); });
+
+      const hIdx = lines.findIndex(l => /^\s*sample rate\s*,/i.test(l));
+      if (hIdx < 0) throw new Error('tableau de mesures introuvable');
+      const cols = splitCsvLine(lines[hIdx]).map(c => c.trim().toLowerCase());
+      const iTime = cols.indexOf('time');
+      const iHr = cols.findIndex(c => c.startsWith('hr'));
+      if (iTime < 0 || iHr < 0) throw new Error('colonnes Time / HR introuvables');
+
+      let rate = 1;
+      const samples = [];
+      for (let i = hIdx + 1; i < lines.length; i++) {
+        if (!lines[i].trim()) continue;
+        const c = splitCsvLine(lines[i]);
+        if (samples.length === 0) {
+          const r = parseInt(c[0], 10);
+          if (r > 0) rate = Math.min(60, r);
+        }
+        const tm = (c[iTime] || '').trim().split(':').map(Number);
+        if (tm.length !== 3 || tm.some(isNaN)) continue;
+        const hr = parseInt(c[iHr], 10);
+        if (!(hr > 0)) continue;
+        samples.push({ t: tm[0] * 3600 + tm[1] * 60 + tm[2], hr });
+      }
+      if (!samples.length) throw new Error('aucune mesure de FC');
+
+      return {
+        fileName,
+        name: info['Name'] || fileName.replace(/\.csv$/i, ''),
+        rate,
+        samples,
+        hrSit: parseInt(info['HR sit'], 10) || 0,
+        startEpoch: polarFlowStart(info),
+        source: 'csv-polarflow'
+      };
+    }
+
+    // CSV produits par l'outil de récupération Mac (séparateur « ; ») :
+    //   FC seule : horodatage;temps_s;fc_bpm
+    //   session  : horodatage;temps_s;x_mG;y_mG;z_mG;norme_mG;fc_bpm (accéléromètre, FC répétée chaque seconde)
+    function isMacToolCsv(text) {
+      const first = text.replace(/^﻿/, '').split(/\r?\n/, 1)[0].trim().toLowerCase();
+      return first.startsWith('horodatage;') && first.includes('fc_bpm');
+    }
+
+    function macStart(txt) {
+      const m = (txt || '').match(/(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/);
+      return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : null;
+    }
+
+    function parseMacToolCsv(text, fileName) {
+      const lines = text.replace(/^﻿/, '').split(/\r?\n/);
+      const cols = lines[0].split(';').map(c => c.trim().toLowerCase());
+      const iT = cols.indexOf('temps_s'), iHr = cols.indexOf('fc_bpm'), iDate = cols.indexOf('horodatage');
+      if (iT < 0 || iHr < 0) throw new Error('colonnes temps_s / fc_bpm introuvables');
+      const bySec = new Map();
+      let startTxt = '';
+      for (let i = 1; i < lines.length; i++) {
+        if (!lines[i].trim()) continue;
+        const c = lines[i].split(';');
+        if (!startTxt && iDate >= 0) startTxt = (c[iDate] || '').trim().slice(0, 19);
+        const t = Math.floor(parseFloat(String(c[iT]).replace(',', '.')));
+        const hr = parseInt(c[iHr], 10);
+        if (!Number.isFinite(t) || !(hr >= 30 && hr <= 230) || bySec.has(t)) continue;
+        bySec.set(t, hr);
+      }
+      if (bySec.size < 5) throw new Error('aucune mesure de FC exploitable');
+      const keys = [...bySec.keys()].sort((a, b) => a - b);
+      const t0 = keys[0];
+      const samples = keys.map(k => ({ t: k - t0, hr: bySec.get(k) }));
+
+      // Nom de fichier de l'outil : <ID capteur>_fc_session_… ou <ID capteur>_session_…
+      const idMatch = fileName.match(/^([0-9A-Za-z]{8})_/);
+      const sensorId = idMatch ? extractSensorId(idMatch[1]) : '';
+      const num = sensorId ? state.sensorMapping[sensorId] : undefined;
+      return {
+        fileName,
+        name: num ? `Utilisateur n°${num}` : (sensorId ? `Capteur ${sensorId}` : fileName.replace(/\.csv$/i, '')),
+        defaultNum: num,
+        rate: 1,
+        samples,
+        hrSit: 0,
+        startEpoch: macStart(startTxt),
+        realSensorId: sensorId,
+        source: 'csv-outil-mac',
+        sourceInfo: `outil Mac${sensorId ? ' · capteur ' + sensorId : ''}${startTxt ? ' · ' + startTxt : ''} · ${formatTotalDuration(samples[samples.length - 1].t)}`
+      };
+    }
+
+    async function handleImportFiles(input) {
+      const files = Array.from(input.files || []);
+      input.value = '';
+      if (!files.length) return;
+
+      pendingImports = [];
+      const errors = [];
+      for (const file of files) {
+        try {
+          const text = await file.text();
+          pendingImports.push(isMacToolCsv(text) ? parseMacToolCsv(text, file.name) : parsePolarFlowCsv(text, file.name));
+        } catch (err) {
+          errors.push(`${file.name} : ${err.message}`);
+        }
+      }
+      if (errors.length) showToast('Fichier(s) ignoré(s) : ' + errors.join(' | '), 'error');
+      if (!pendingImports.length) return;
+
+      openImportReview('Import de séance (CSV)');
+    }
+
+    // Fenêtre de vérification (âge, FC min) commune à l'import CSV et à l'import depuis le capteur
+    function openImportReview(title) {
+      const titleEl = document.getElementById('importModalTitle');
+      if (titleEl) titleEl.innerText = title;
+      pendingImports.sort((a, b) => ((a.defaultNum || 999) - (b.defaultNum || 999)) || a.name.localeCompare(b.name, 'fr'));
+      const tbody = document.getElementById('importRows');
+      tbody.innerHTML = '';
+      const inputCls = 'w-full bg-slate-900 border border-slate-700 rounded-lg p-1.5 text-slate-100 focus:outline-none focus:border-polar-500';
+      pendingImports.forEach((p, i) => {
+        p.restSuggested = computeReliableRest(p.samples.map(s => s.hr));
+        const prof = p.defaultNum ? dbState.profiles[p.defaultNum] : null;
+        if (prof && !p.fromBase) {
+          p.ageSuggested = prof.age || 21;
+          if (prof.fcRest > 0) p.restSuggested = prof.fcRest;
+          p.fcMaxMeasured = prof.fcMaxMeasured > 0 ? prof.fcMaxMeasured : 0;
+        }
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-slate-800/60';
+        tr.innerHTML = `
+          <td class="p-1.5"><input type="number" min="1" value="${p.defaultNum || i + 1}" data-f="num" class="${inputCls}"></td>
+          <td class="p-1.5"><input type="text" value="${p.name.replace(/"/g, '&quot;')}" data-f="name" class="${inputCls}"><div class="text-[10px] text-slate-500 mt-0.5">${p.samples.length} mesures${p.hrSit ? ' · repos Polar : ' + p.hrSit : ''}${p.sourceInfo ? ' · ' + p.sourceInfo : ''}</div></td>
+          <td class="p-1.5"><input type="number" min="10" max="99" value="${p.ageSuggested || 21}" data-f="age" class="${inputCls}"></td>
+          <td class="p-1.5"><input type="number" min="30" max="150" value="${p.restSuggested}" data-f="rest" class="${inputCls}">${prof ? `<div class="text-[10px] text-emerald-400 mt-0.5">profil${prof.fcMaxMeasured > 0 ? ' · FC max ' + prof.fcMaxMeasured : ''}</div>` : ''}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+      document.getElementById('importCsvModal').classList.remove('hidden');
+    }
+
+    function closeImportModal() {
+      document.getElementById('importCsvModal').classList.add('hidden');
+      pendingImports = [];
+    }
+
+    function buildImportedStudent(p, num, name, age, rest) {
+      const student = {
+        id: 'student_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+        sensorId: 'CSV',
+        studentNumber: num,
+        name,
+        age,
+        fcMax: calcFcMaxGellish(age),
+        fcMaxMeasured: p.fcMaxMeasured > 0 ? p.fcMaxMeasured : 0,
+        fcRest: rest,
+        fcr: 0,
+        currentHr: p.samples[p.samples.length - 1].hr,
+        preSessionMinHr: 999,
+        history: [],
+        zonesTime: { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 },
+        characteristic: { stopNotifications() {} },   // évite toute simulation de FC
+        hasRealHr: true,
+        imported: true,
+        restPhase: 'manual',
+        thresholds: null
+      };
+      calculateZones(student);
+
+      p.samples.forEach((s, i) => {
+        const next = p.samples[i + 1];
+        const gap = next ? next.t - s.t : 1;
+        const dur = Math.max(1, Math.min(gap, p.rate));
+        const zone = getKarvonenZone(student, s.hr);
+        for (let k = 0; k < dur; k++) {
+          student.history.push({ time: s.t + k, hr: s.hr, zone: zone.name, phase: 'MAIN_SESSION' });
+        }
+      });
+      return student;
+    }
+
+    function confirmImport() {
+      const rows = Array.from(document.querySelectorAll('#importRows tr'));
+      if (!rows.length || rows.length !== pendingImports.length) return;
+
+      if (!confirmReplaceBilan()) return;
+
+      // Arrêt propre de l'existant (capteurs, pré-sessions)
+      stopAllPresessions();
+      state.students.forEach(s => {
+        if (s.characteristic) { try { s.characteristic.stopNotifications(); } catch (e) {} }
+      });
+      Object.keys(preSessionTimers).forEach(id => { clearInterval(preSessionTimers[id]); delete preSessionTimers[id]; });
+
+      const imported = rows.map((tr, i) => {
+        const get = f => tr.querySelector(`[data-f="${f}"]`).value;
+        const p = pendingImports[i];
+        const num = parseInt(get('num'), 10) || (i + 1);
+        const name = get('name').trim() || p.name;
+        const age = parseInt(get('age'), 10) || 21;
+        const rest = parseInt(get('rest'), 10) || p.restSuggested;
+        const st = buildImportedStudent(p, num, name, age, rest);
+        st.startEpoch = p.startEpoch || null;
+        st.realSensorId = p.realSensorId || '';
+        st.importSource = p.source || 'import';
+        return st;
+      });
+
+      closeImportModal();
+      sensorBasket = [];
+      showImportedBilan(imported, `${imported.length} séance(s) importée(s) : bilan généré.`);
+    }
+
+    // Affiche un bilan à partir d'utilisateurs importés (CSV, capteur ou base)
+    // Avant d'afficher un autre bilan : confirmation seulement si un bilan de session en direct risque d'être perdu
+    function confirmReplaceBilan() {
+      if (state.sessionPhase === 'MAIN_SESSION') {
+        showToast("Terminez la session en cours avant d'ouvrir un autre bilan.", 'error');
+        return false;
+      }
+      const liveBilan = state.sessionPhase === 'FINISHED'
+        && state.students.some(s => !s.imported && s.history.some(h => h.phase === 'MAIN_SESSION'));
+      if (!liveBilan) return true;
+      return confirm("Le bilan de la session en direct qui vient de se terminer va être remplacé à l'écran. S'il n'a pas été sauvegardé, ses données seront perdues. Continuer ?");
+    }
+
+    function showImportedBilan(imported, message) {
+      if (state.preSession && state.preSession.active) endPreSession();
+      Object.keys(preSessionTimers).forEach(id => { clearInterval(preSessionTimers[id]); delete preSessionTimers[id]; });
+
+      // Les capteurs connectés restent appairés : ils sont mis de côté pendant l'affichage du bilan et retrouvés au retour
+      const live = state.students.filter(s => !s.imported);
+      if (live.length) state.liveBackup = live;
+      state.students = imported;
+      state.activeStudentId = imported[0].id;
+      state.sessionPhase = 'FINISHED';
+      state.sessionSeconds = 0;
+
+      document.getElementById('sessionTimerDisplay').classList.add('hidden');
+      refreshHeaderButtons();
+
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+      generateSessionSummary();
+      showToast(message, 'success');
+      hideLiveSection();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // ===== Import direct depuis le capteur (Polar File Transfer, fréquence cardiaque seule) =====
+    // Lit les séances enregistrées dans le capteur (/U/0/AAAAMMJJ/R/HHMMSS/HR.REC), sans rien y effacer.
+    const PFTP_SERVICE = '0000feee-0000-1000-8000-00805f9b34fb';
+    const PFTP_MTU_CHAR = 'fb005c51-02e7-f387-1cad-8acd2d8df0c8';
+    const PFTP_FRAME_SIZE = 20;          // taille prudente d'un paquet Bluetooth
+    const PFTP_ERRORS = { 1: 'capteur en redémarrage', 2: 'réessayer', 101: 'commande invalide', 102: 'paramètre invalide',
+      103: 'fichier ou dossier introuvable', 106: 'opération non autorisée', 108: 'délai dépassé', 201: 'non pris en charge', 202: 'capteur occupé' };
+
+    let sensorBasket = [];               // séances retenues (tous capteurs) en attente du bilan
+    let sensorCurrent = null;            // capteur en cours de lecture
+    let sensorRecBusy = false;
+
+    function sensorLog(m) {
+      const el = document.getElementById('sensorRecLog');
+      if (el) { el.textContent += new Date().toLocaleTimeString('fr-FR') + ' ' + m + '\n'; el.scrollTop = el.scrollHeight; }
+      console.log('[Capteur]', m);
+    }
+    function sensorStatus(m) { const el = document.getElementById('sensorRecStatus'); if (el) el.textContent = m || ''; }
+    function setSensorBusy(b) {
+      sensorRecBusy = b;
+      ['sensorReadBtn', 'sensorAddBtn', 'sensorBuildBtn'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = b; });
+    }
+
+    // --- protobuf minimal (PbPFtpOperation / PbPFtpDirectory) ---
+    function pbVarint(out, v) { while (v > 0x7f) { out.push((v & 0x7f) | 0x80); v = Math.floor(v / 128); } out.push(v); }
+    function pbEncodeOperation(cmd, path) {
+      const p = new TextEncoder().encode(path);
+      const out = [0x08]; pbVarint(out, cmd); out.push(0x12); pbVarint(out, p.length);
+      p.forEach(x => out.push(x));
+      return Uint8Array.from(out);
+    }
+    function pbReadVarint(b, pos) {
+      let r = 0, mul = 1, x;
+      do { if (pos.i >= b.length) throw new Error('réponse tronquée'); x = b[pos.i++]; r += (x & 0x7f) * mul; mul *= 128; } while (x & 0x80);
+      return r;
+    }
+    function pbFields(b, cb) {
+      const pos = { i: 0 };
+      while (pos.i < b.length) {
+        const key = pbReadVarint(b, pos), f = Math.floor(key / 8), wt = key & 7;
+        if (wt === 2) { const len = pbReadVarint(b, pos); cb(f, wt, b.subarray(pos.i, pos.i + len)); pos.i += len; }
+        else if (wt === 0) cb(f, wt, pbReadVarint(b, pos));
+        else if (wt === 1) pos.i += 8;
+        else if (wt === 5) pos.i += 4;
+        else throw new Error('réponse inattendue du capteur');
+      }
+    }
+    function pbDecodeDirectory(b) {
+      const entries = [];
+      pbFields(b, (f, wt, v) => {
+        if (f !== 1 || wt !== 2) return;
+        const e = { name: '', size: 0 };
+        pbFields(v, (g, wt2, w) => {
+          if (g === 1 && wt2 === 2) e.name = new TextDecoder().decode(w);
+          else if (g === 2 && wt2 === 0) e.size = w;
+        });
+        entries.push(e);
+      });
+      return entries;
+    }
+
+    // --- client du protocole de fichiers Polar (trames RFC76 sur la caractéristique MTU) ---
+    class PolarFileClient {
+      constructor(ch) {
+        this.ch = ch; this.queue = []; this.waiter = null;
+        this.onValue = e => {
+          const dv = e.target.value;
+          const b = new Uint8Array(dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength));
+          if (this.waiter) { const w = this.waiter; this.waiter = null; w(b); } else this.queue.push(b);
+        };
+        ch.addEventListener('characteristicvaluechanged', this.onValue);
+      }
+      dispose() { this.ch.removeEventListener('characteristicvaluechanged', this.onValue); }
+      _next(ms) {
+        if (this.queue.length) return Promise.resolve(this.queue.shift());
+        return new Promise((res, rej) => {
+          const t = setTimeout(() => { this.waiter = null; rej(new Error('pas de réponse du capteur (délai dépassé)')); }, ms);
+          this.waiter = b => { clearTimeout(t); res(b); };
+        });
+      }
+      _write(pkt) {
+        const c = this.ch;
+        if (c.properties.write && c.writeValueWithResponse) return c.writeValueWithResponse(pkt);
+        if (c.writeValueWithoutResponse) return c.writeValueWithoutResponse(pkt);
+        return c.writeValue(pkt);
+      }
+      async request(op, timeoutMs = 10000) {
+        this.queue = [];
+        const msg = new Uint8Array(op.length + 2);
+        msg[0] = op.length & 0xff; msg[1] = (op.length >> 8) & 0x7f; msg.set(op, 2);
+        const per = PFTP_FRAME_SIZE - 1;
+        for (let off = 0, seq = 0; off < msg.length; off += per, seq++) {
+          const chunk = msg.subarray(off, off + per);
+          const last = off + per >= msg.length;
+          const pkt = new Uint8Array(chunk.length + 1);
+          pkt[0] = (off === 0 ? 0 : 1) | ((last ? 1 : 3) << 1) | ((seq & 0x0f) << 4);
+          pkt.set(chunk, 1);
+          await this._write(pkt);
+        }
+        const parts = []; let total = 0, first = true;
+        for (;;) {
+          const p = await this._next(first ? timeoutMs : 8000);
+          if (!p.length) continue;
+          const next = p[0] & 0x01, status = (p[0] >> 1) & 0x03;
+          if (first && next !== 0) continue;      // reste d'une réponse précédente
+          first = false;
+          if (status === 0) {                     // réponse sans données ou erreur
+            const code = p.length >= 3 ? (p[1] | (p[2] << 8)) : 0;
+            if (code !== 0) { const err = new Error(PFTP_ERRORS[code] || ('erreur ' + code)); err.code = code; throw err; }
+            break;
+          }
+          parts.push(p.slice(1)); total += p.length - 1;
+          if (status === 1) break;                // dernière trame
+        }
+        const out = new Uint8Array(total); let o = 0;
+        parts.forEach(x => { out.set(x, o); o += x.length; });
+        return out;
+      }
+      get(path) { return this.request(pbEncodeOperation(0, path)); }
+      async list(path) { return pbDecodeDirectory(await this.get(path)); }
+    }
+
+    // --- liste des séances enregistrées : /U/0/AAAAMMJJ/R/HHMMSS/ ---
+    async function listSensorSessions(client) {
+      const root = '/U/0/';
+      let days;
+      try { days = await client.list(root); }
+      catch (e) { if (e.code === 103) return []; throw e; }
+      sensorLog(`${root} : ${days.map(d => d.name).join(' ') || '(vide)'}`);
+      days = days.filter(e => /^\d{8}\/$/.test(e.name));
+      const sessions = [];
+      for (const d of days) {
+        const sub = await client.list(root + d.name);
+        if (!sub.some(e => e.name === 'R/')) continue;
+        const times = (await client.list(root + d.name + 'R/')).filter(e => /^\d{6}\/$/.test(e.name));
+        for (const t of times) {
+          const dir = root + d.name + 'R/' + t.name;
+          const files = (await client.list(dir)).filter(e => /\.REC$/i.test(e.name));
+          sensorLog(`${dir} : ${files.map(f => f.name + ' (' + f.size + ' o)').join(', ') || 'aucun fichier'}`);
+          const hrFiles = files.filter(f => /HR/i.test(f.name) && !/ACC/i.test(f.name))
+            .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+          sessions.push({ dir, day: d.name.slice(0, 8), time: t.name.slice(0, 6), files, hrFiles });
+        }
+      }
+      sessions.sort((a, b) => (b.day + b.time).localeCompare(a.day + a.time));   // plus récente en premier
+      return sessions;
+    }
+
+    // --- décodage d'un fichier HR.REC (même méthode que l'outil Mac) : en-tête UTC, un octet par seconde ---
+    function decodeHrRec(bytes) {
+      const head = new TextDecoder('latin1').decode(bytes.subarray(0, 40));
+      const m = head.match(/(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)/);
+      if (!m || bytes.length < 40) throw new Error('en-tête du fichier FC non reconnu');
+      const startMs = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+      let p = 38 + bytes[37] + 1;
+      const vals = [];
+      while (p + 2 <= bytes.length) {
+        const ln = bytes[p] | (bytes[p + 1] << 8);
+        const b = bytes.subarray(p + 2, p + 2 + ln);
+        if (b.length < 10 || ln < 10) break;
+        if (b[9] === 0) for (let k = 10; k < b.length; k++) vals.push(b[k]);
+        p += 2 + ln;
+      }
+      return { startMs, vals };
+    }
+
+    // --- copie de sécurité (même format que l'outil Mac, réimportable) ---
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    function localStamp(d) {
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+    }
+    function downloadHrBackup(sensorId, secs) {
+      const keys = [...secs.keys()].sort((a, b) => a - b);
+      const t0 = keys[0];
+      let csv = 'horodatage;temps_s;fc_bpm\n';
+      keys.forEach(k => { csv += `${localStamp(new Date(k * 1000))};${k - t0};${secs.get(k)}\n`; });
+      const start = new Date(t0 * 1000);
+      const name = `${sensorId}_fc_session_${start.getFullYear()}-${pad2(start.getMonth() + 1)}-${pad2(start.getDate())}_${pad2(start.getHours())}h${pad2(start.getMinutes())}.csv`;
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      return name;
+    }
+
+    // --- effacement : fichiers FC de la séance, puis dossiers devenus vides (séance, R/, jour) ---
+    async function deleteSensorSession(client, s) {
+      for (const f of s.hrFiles) {
+        await client.request(pbEncodeOperation(3, s.dir + f.name));
+        sensorLog(`Effacé : ${s.dir}${f.name}`);
+      }
+      const dayDir = '/U/0/' + s.day + '/';
+      for (const d of [s.dir, dayDir + 'R/', dayDir]) {
+        let rest;
+        try { rest = await client.list(d); } catch (e) { if (e.code === 103) continue; throw e; }
+        if (rest.length) { sensorLog(`${d} conservé (${rest.map(x => x.name).join(', ')})`); break; }
+        await client.request(pbEncodeOperation(3, d));
+        sensorLog(`Dossier vide effacé : ${d}`);
+      }
+    }
+
+    // --- fenêtre ---
+    function openSensorImportModal() {
+      if (state.sessionPhase === 'MAIN_SESSION') { showToast('Terminez la session en cours avant un import depuis le capteur.', 'error'); return; }
+      document.getElementById('sensorRecModal').classList.remove('hidden');
+      renderSensorSessions();
+      renderSensorBasket();
+      lucide.createIcons();
+    }
+
+    async function releaseSensor() {
+      const cur = sensorCurrent; sensorCurrent = null;
+      if (!cur) return;
+      try { cur.client.dispose(); } catch (e) {}
+      try { await cur.ch.stopNotifications(); } catch (e) {}
+      if (cur.connectedHere) { try { cur.device.gatt.disconnect(); } catch (e) {} }   // ne coupe pas un capteur suivi en direct
+    }
+
+    async function closeSensorImportModal() {
+      if (sensorRecBusy) return;
+      await releaseSensor();
+      sensorStatus('');
+      document.getElementById('sensorRecModal').classList.add('hidden');
+    }
+
+    async function readSensorRecordings() {
+      if (sensorRecBusy) return;
+      if (!navigator.bluetooth) { showToast("Web Bluetooth indisponible : utilisez Chrome ou Edge.", 'error'); return; }
+      await releaseSensor();
+      renderSensorSessions();
+      setSensorBusy(true);
+      try {
+        sensorStatus('Choisissez le capteur dans la fenêtre Bluetooth…');
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: 'Polar' }],
+          optionalServices: [PFTP_SERVICE, 'heart_rate']
+        });
+        const sensorId = extractSensorId(device.name || '');
+        sensorLog(`Capteur choisi : ${device.name || '?'} (${sensorId})`);
+
+        let connectedHere = false;
+        if (!device.gatt.connected) { sensorStatus('Connexion au capteur…'); await device.gatt.connect(); connectedHere = true; }
+
+        let svc;
+        try { svc = await device.gatt.getPrimaryService(PFTP_SERVICE); }
+        catch (e) { throw new Error(`service de fichiers Polar inaccessible (${e.name} : ${e.message})`); }
+        const ch = await svc.getCharacteristic(PFTP_MTU_CHAR);
+        sensorLog(`Caractéristique fichiers : write=${ch.properties.write}, writeWithoutResponse=${ch.properties.writeWithoutResponse}, notify=${ch.properties.notify}`);
+        await ch.startNotifications();
+        const client = new PolarFileClient(ch);
+        sensorCurrent = { device, sensorId, ch, client, connectedHere, sessions: [] };
+
+        sensorStatus('Lecture de la liste des séances…');
+        sensorCurrent.sessions = await listSensorSessions(client);
+        const n = sensorCurrent.sessions.length;
+        sensorStatus(n ? `${n} séance(s) trouvée(s) sur le capteur ${sensorId}.` : `Aucune séance enregistrée sur le capteur ${sensorId}.`);
+        renderSensorSessions();
+      } catch (e) {
+        if (e && e.name === 'NotFoundError') { sensorStatus('Sélection annulée.'); }
+        else { sensorLog('ERREUR : ' + (e && e.message)); sensorStatus('Échec : ' + (e && e.message)); showToast('Lecture du capteur impossible : ' + (e && e.message), 'error'); }
+        await releaseSensor();
+        renderSensorSessions();
+      } finally {
+        setSensorBusy(false);
+      }
+    }
+
+    function fmtSensorDate(day, time) {
+      return `${day.slice(6, 8)}/${day.slice(4, 6)}/${day.slice(0, 4)} à ${time.slice(0, 2)}:${time.slice(2, 4)}:${time.slice(4, 6)}`;
+    }
+
+    function renderSensorSessions() {
+      const el = document.getElementById('sensorRecList');
+      const addBtn = document.getElementById('sensorAddBtn');
+      if (!el) return;
+      const cur = sensorCurrent;
+      if (!cur || !cur.sessions.length) {
+        el.innerHTML = cur ? '<p class="text-xs text-slate-500 italic p-2">Aucune séance sur ce capteur.</p>' : '';
+        if (addBtn) addBtn.classList.add('hidden');
+        return;
+      }
+      el.innerHTML = cur.sessions.map((s, i) => {
+        const hasHr = s.hrFiles.length > 0;
+        const types = [...new Set(s.files.map(f => f.name.replace(/\d*\.REC$/i, '').toUpperCase()))].join(' · ');
+        const hrSize = s.hrFiles.reduce((a, f) => a + f.size, 0);
+        const already = sensorBasket.some(b => b.key === cur.sensorId + s.dir);
+        return `
+          <label class="flex items-center gap-3 p-2.5 rounded-xl border border-slate-800 bg-slate-900/60 ${hasHr ? 'cursor-pointer hover:border-slate-700' : 'opacity-50'}">
+            <input type="checkbox" data-i="${i}" ${hasHr ? '' : 'disabled'} ${hasHr && i === 0 && !already ? 'checked' : ''} class="w-4 h-4 accent-rose-600">
+            <div class="flex-1 min-w-0">
+              <div class="text-xs font-semibold text-slate-200">Séance du ${fmtSensorDate(s.day, s.time)} <span class="text-[10px] text-slate-500 font-normal">(horloge du capteur)</span></div>
+              <div class="text-[10px] text-slate-400 font-mono">${types || 'aucun fichier'}${hasHr ? ' · FC ' + (hrSize / 1024).toFixed(1).replace('.', ',') + ' ko' : ' · pas de fréquence cardiaque'}${already ? ' · déjà ajoutée' : ''}</div>
+            </div>
+          </label>`;
+      }).join('');
+      if (addBtn) addBtn.classList.remove('hidden');
+    }
+
+    async function addSelectedSensorSessions() {
+      const cur = sensorCurrent;
+      if (!cur || sensorRecBusy) return;
+      const idx = Array.from(document.querySelectorAll('#sensorRecList input[type=checkbox]:checked')).map(x => +x.dataset.i);
+      if (!idx.length) { showToast('Cochez au moins une séance.', 'info'); return; }
+
+      const doDelete = !!(document.getElementById('sensorDeleteChk') || {}).checked;
+      setSensorBusy(true);
+      let added = 0, deleted = 0;
+      try {
+        for (const i of idx) {
+          const s = cur.sessions[i];
+          const key = cur.sensorId + s.dir;
+          if (sensorBasket.some(b => b.key === key)) continue;
+          try {
+            const secs = new Map();
+            for (const f of s.hrFiles) {
+              sensorStatus(`Téléchargement de la séance du ${fmtSensorDate(s.day, s.time)} (${f.name})…`);
+              const bytes = await cur.client.get(s.dir + f.name);
+              sensorLog(`${s.dir}${f.name} : ${bytes.length} octets reçus`);
+              const { startMs, vals } = decodeHrRec(bytes);
+              const t0 = Math.round(startMs / 1000);
+              vals.forEach((v, k) => { if (v >= 30 && v <= 230) secs.set(t0 + k, v); });
+            }
+            if (secs.size < 5) throw new Error('aucune mesure de FC valide');
+            const keys = [...secs.keys()].sort((a, b) => a - b);
+            const t0 = keys[0];
+            const samples = keys.map(k => ({ t: k - t0, hr: secs.get(k) }));
+            const num = state.sensorMapping[cur.sensorId];
+            const start = new Date(t0 * 1000);
+            sensorBasket.push({
+              key,
+              fileName: `${cur.sensorId}_${s.day}_${s.time}`,
+              name: num ? `Utilisateur n°${num}` : `Capteur ${cur.sensorId}`,
+              defaultNum: num,
+              rate: 1,
+              samples,
+              hrSit: 0,
+              startEpoch: t0 * 1000,
+              realSensorId: cur.sensorId,
+              source: 'capteur',
+              sourceInfo: `capteur ${cur.sensorId} · ${start.toLocaleDateString('fr-FR')} ${start.toLocaleTimeString('fr-FR')} · ${formatTotalDuration(samples[samples.length - 1].t)}`
+            });
+            added++;
+
+            if (doDelete) {
+              const backup = downloadHrBackup(cur.sensorId, secs);
+              sensorLog(`Copie de sécurité téléchargée : ${backup}`);
+              sensorStatus(`Effacement de la séance du ${fmtSensorDate(s.day, s.time)} sur le capteur…`);
+              try {
+                await deleteSensorSession(cur.client, s);
+                deleted++;
+              } catch (e) {
+                sensorLog(`ERREUR d'effacement ${s.dir} : ${e.message}`);
+                showToast(`Séance importée mais non effacée du capteur : ${e.message}`, 'error');
+              }
+            }
+          } catch (e) {
+            sensorLog(`ERREUR ${s.dir} : ${e.message}`);
+            showToast(`Séance du ${fmtSensorDate(s.day, s.time)} ignorée : ${e.message}`, 'error');
+          }
+        }
+      } finally {
+        await releaseSensor();          // le capteur est libéré : on peut lire le suivant
+        setSensorBusy(false);
+        renderSensorSessions();
+        renderSensorBasket();
+      }
+      sensorStatus(added ? `${added} séance(s) ajoutée(s)${doDelete ? `, ${deleted} effacée(s) du capteur (copie CSV téléchargée)` : ''}. Lisez un autre capteur ou générez le bilan.` : 'Aucune séance ajoutée.');
+    }
+
+    function removeFromSensorBasket(i) {
+      sensorBasket.splice(i, 1);
+      renderSensorBasket();
+    }
+
+    function renderSensorBasket() {
+      const el = document.getElementById('sensorBasket');
+      const btn = document.getElementById('sensorBuildBtn');
+      if (btn) btn.innerText = `Générer le bilan (${sensorBasket.length})`;
+      if (!el) return;
+      if (!sensorBasket.length) { el.innerHTML = '<p class="text-[11px] text-slate-500 italic">Aucune séance retenue pour le bilan.</p>'; return; }
+      el.innerHTML = '<div class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Séances retenues pour le bilan</div>' +
+        sensorBasket.map((b, i) => `
+          <div class="flex items-center justify-between gap-2 py-1 border-b border-slate-800/60 text-xs">
+            <span class="text-slate-200 truncate">${b.name} <span class="text-slate-500 font-mono text-[10px]">${b.sourceInfo}</span></span>
+            <button onclick="removeFromSensorBasket(${i})" class="text-rose-400 hover:text-rose-300 px-1" title="Retirer">✕</button>
+          </div>`).join('');
+    }
+
+    async function buildSensorBilan() {
+      if (sensorRecBusy) return;
+      if (!sensorBasket.length) { showToast("Lisez d'abord un capteur et ajoutez au moins une séance.", 'info'); return; }
+      await closeSensorImportModal();
+      pendingImports = sensorBasket.map(b => ({ ...b }));
+      openImportReview('Import depuis les capteurs (fréquence cardiaque)');
+    }
+
+    // ===== Base de données Firebase : sauvegarde des sessions, QR codes étudiants =====
+    // Organisation : profiles/{code secret} = un n° d'utilisateur (capteur) ; profiles/{code}/sessions/{id} = ses sessions.
+    // Le QR code contient l'adresse de la page étudiant + le code secret. Aucun nom n'est envoyé dans la base.
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAHpRlX2D043Q_XKZLuvjTD-VKT6uHiSxg",
+      authDomain: "staps-polar.firebaseapp.com",
+      projectId: "staps-polar",
+      storageBucket: "staps-polar.firebasestorage.app",
+      messagingSenderId: "844929351725",
+      appId: "1:844929351725:web:b5418d2a49fab5d8f2f8a4",
+      databaseURL: "https://staps-polar-default-rtdb.europe-west1.firebasedatabase.app"
+    };
+    const STUDENT_URL_KEY = 'staps_polar_student_page_url';
+    const MAX_SESSION_SECONDS = 21600;   // 6 h par session
+
+    const dbState = { ready: false, user: null, teacher: false, profiles: {}, sessionsCache: [] };
+    let fbAuth = null, fbDb = null;
+
+    function initFirebase() {
+      if (!window.firebase || !firebase.initializeApp) { console.warn('Firebase indisponible (hors ligne ?)'); return; }
+      try {
+        firebase.initializeApp(FIREBASE_CONFIG);
+        fbAuth = firebase.auth();
+        fbDb = firebase.firestore();
+        try { if (firebase.database) fbRtdb = firebase.database(); } catch (e) { console.warn('Diffusion en direct indisponible', e); }
+        dbState.ready = true;
+        fbAuth.onAuthStateChanged(async user => {
+          dbState.user = user || null;
+          dbState.teacher = false;
+          dbState.profiles = {};
+          if (user) {
+            try {
+              const t = await fbDb.collection('teachers').doc(user.uid).get();
+              dbState.teacher = t.exists;
+              if (dbState.teacher) await loadProfiles();
+            } catch (e) { console.warn('Vérification enseignant impossible', e); }
+          }
+          refreshDbButton();
+          renderDbModal();
+        });
+      } catch (e) {
+        console.error('Initialisation Firebase impossible', e);
+      }
+    }
+
+    function escHtml(v) {
+      return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function newSecretCode() {
+      const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+      const r = new Uint8Array(22);
+      crypto.getRandomValues(r);
+      return Array.from(r, x => abc[x % abc.length]).join('');
+    }
+
+    function getStudentPageUrl() {
+      try { return localStorage.getItem(STUDENT_URL_KEY) || ''; } catch (e) { return ''; }
+    }
+    function setStudentPageUrl(v) {
+      try { localStorage.setItem(STUDENT_URL_KEY, v.trim()); } catch (e) {}
+    }
+    function studentLink(code) {
+      const base = getStudentPageUrl();
+      return base ? `${base.split('#')[0]}#c=${code}` : '';
+    }
+
+    function sensorForNum(num) {
+      const e = Object.entries(state.sensorMapping).find(([, n]) => Number(n) === Number(num));
+      return e ? e[0] : '';
+    }
+
+    // Profils actifs, indexés par n° d'utilisateur
+    async function loadProfiles() {
+      const snap = await fbDb.collection('profiles').where('active', '==', true).get();
+      const map = {};
+      snap.docs.forEach(d => { const x = d.data(); map[x.num] = { code: d.id, ...x }; });
+      dbState.profiles = map;
+    }
+
+    async function refreshProfilesQuietly() {
+      if (!dbState.teacher) return;
+      try { await loadProfiles(); } catch (e) { console.warn('Profils non rechargés', e); }
+    }
+
+    function applyProfileToStudent(student) {
+      const p = dbState.profiles[student.studentNumber];
+      if (!p) return;
+      student.age = p.age || student.age || 21;
+      student.fcMaxMeasured = p.fcMaxMeasured > 0 ? p.fcMaxMeasured : 0;
+      if (p.fcRest > 0 && !(student.fcRest > 0)) {
+        student.fcRest = p.fcRest;
+        student.restPhase = 'manual';     // FC min mesurée par l'utilisateur : conservée (pas de pré-session nécessaire)
+      }
+      student.profileStamp = p.updatedAt || p.createdAt || 0;
+      calculateZones(student);
+    }
+
+    // Toutes les 15 s : une FC min / FC max (ou un âge) enregistrée par l'utilisateur depuis son espace est reprise ici
+    async function syncProfilesFromUsers() {
+      if (!dbState.teacher) return;
+      const live = state.students.filter(s => !s.imported && s.characteristic);
+      if (!live.length) return;
+      await refreshProfilesQuietly();
+      const changed = [];
+      live.forEach(s => {
+        const p = dbState.profiles[s.studentNumber];
+        const stamp = p ? (p.updatedAt || 0) : 0;
+        if (!p || !stamp || s.profileStamp === stamp || s.restPhase === 'measuring') return;
+        s.age = p.age || s.age;
+        s.fcMaxMeasured = p.fcMaxMeasured > 0 ? p.fcMaxMeasured : 0;
+        if (p.fcRest > 0) { s.fcRest = p.fcRest; s.restPhase = 'manual'; }
+        s.profileStamp = stamp;
+        calculateZones(s);
+        changed.push(`n°${s.studentNumber} (FC min ${s.fcRest || '--'} · FC max ${s.fcMax})`);
+      });
+      if (changed.length) {
+        renderStudentsGrid(); updateLiveChart(); updatePhysioFrame();
+        showToast('Profil mis à jour depuis l\'espace utilisateur : ' + changed.join(', '), 'success');
+      }
+    }
+    setInterval(syncProfilesFromUsers, 15000);
+
+    setInterval(() => {
+      const now = Date.now();
+      state.students.concat(state.liveBackup || []).forEach(s => {
+        if (!s.imported && s.characteristic && s.currentHr != null && (!s.lastHrAt || now - s.lastHrAt > 5000)) showNoHr(s);
+      });
+    }, 2000);
+
+    async function createProfileFor(num, replace) {
+      const old = dbState.profiles[num];
+      if (old && !replace) return old;
+      if (old && replace) await fbDb.collection('profiles').doc(old.code).update({ active: false, disabledAt: Date.now() });
+      const code = newSecretCode();
+      const data = {
+        num: Number(num),
+        sensorId: sensorForNum(num),
+        age: old ? old.age : 21,
+        fcRest: 0,
+        fcMaxMeasured: 0,
+        active: true,
+        createdAt: Date.now()
+      };
+      await fbDb.collection('profiles').doc(code).set(data);
+      dbState.profiles[num] = { code, ...data };
+      return dbState.profiles[num];
+    }
+
+    // --- bouton du bandeau ---
+    function refreshDbButton() {
+      const dot = document.getElementById('dbStatusDot');
+      if (!dot) return;
+      dot.style.background = !dbState.ready ? '#64748b' : (dbState.teacher ? '#10b981' : (dbState.user ? '#f59e0b' : '#64748b'));
+    }
+
+    async function openDbModal() {
+      document.getElementById('dbModal').classList.remove('hidden');
+      renderDbModal();
+      await refreshProfilesQuietly();   // valeurs modifiées par les utilisateurs depuis leur page
+      renderDbModal();
+    }
+    // Fermeture par la croix : si le bilan affiché vient de la base, retour à l'espace enseignant classique
+    // (suivi en direct, FC MIN, vignettes) ; les capteurs connectés et les profils sont conservés.
+    function closeDbModal(fromUser) {
+      document.getElementById('dbModal').classList.add('hidden');
+      if (!fromUser) return;
+      const fromBase = state.students.length > 0 && state.students.some(s => s.imported && s.importSource === 'base');
+      if (fromBase) resetSessionKeepSensors();
+    }
+
+    async function dbLogin() {
+      const email = document.getElementById('dbEmail').value.trim();
+      const pw = document.getElementById('dbPassword').value;
+      if (!email || !pw) { showToast('Saisissez votre e-mail et votre mot de passe.', 'info'); return; }
+      try {
+        await fbAuth.signInWithEmailAndPassword(email, pw);
+        showToast('Connecté à la base.', 'success');
+      } catch (e) {
+        showToast('Connexion refusée : ' + (e.code || e.message), 'error');
+      }
+    }
+    async function dbLogout() { stopAllLiveStreams(); try { await fbAuth.signOut(); } catch (e) {} }
+
+    function dbStatus(m) { const el = document.getElementById('dbStatusText'); if (el) el.textContent = m || ''; }
+
+    function renderDbModal() {
+      const body = document.getElementById('dbModalBody');
+      if (!body || document.getElementById('dbModal').classList.contains('hidden')) return;
+      const btn = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition';
+      const inp = 'bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 text-xs focus:outline-none focus:border-polar-500';
+
+      if (!dbState.ready) {
+        body.innerHTML = `<p class="text-xs text-rose-300">La base n'est pas joignable (connexion internet ?). Rechargez la page une fois en ligne.</p>`;
+        return;
+      }
+      if (!dbState.user) {
+        body.innerHTML = `
+          <p class="text-xs text-slate-400">Connectez-vous avec le compte enseignant créé dans Firebase (Authentication).</p>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <input id="dbEmail" type="email" placeholder="E-mail" class="${inp}">
+            <input id="dbPassword" type="password" placeholder="Mot de passe" class="${inp}" onkeydown="if(event.key==='Enter')dbLogin()">
+            <button onclick="dbLogin()" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Se connecter</button>
+          </div>`;
+        return;
+      }
+      if (!dbState.teacher) {
+        body.innerHTML = `
+          <p class="text-xs text-amber-300">Connecté (${escHtml(dbState.user.email)}), mais ce compte n'est pas encore déclaré comme enseignant.</p>
+          <p class="text-xs text-slate-400">Dans Firestore, créez une collection <b>teachers</b> avec un document dont l'identifiant est :</p>
+          <div class="font-mono text-xs bg-slate-950 border border-slate-700 rounded-lg p-2 select-all text-amber-300">${escHtml(dbState.user.uid)}</div>
+          <p class="text-xs text-slate-400">(un champ quelconque, par exemple nom = « enseignant »), puis reconnectez-vous.</p>
+          <button onclick="dbLogout()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Se déconnecter</button>`;
+        return;
+      }
+
+      const nums = Object.entries(state.sensorMapping).map(([id, n]) => ({ id, num: Number(n) })).sort((a, b) => a.num - b.num);
+      const urlSet = !!getStudentPageUrl();
+      const rows = nums.map(({ id, num }) => {
+        const p = dbState.profiles[num];
+        return `<tr class="border-b border-slate-800/60">
+          <td class="p-1.5 font-mono font-bold text-slate-200">N° ${num}</td>
+          <td class="p-1.5 font-mono text-amber-400">${escHtml(id)}</td>
+          <td class="p-1.5"><input type="number" min="10" max="99" value="${p ? p.age : ''}" ${p ? '' : 'disabled'} onchange="saveProfileAge(${num}, this.value)" class="${inp} w-16 p-1"></td>
+          <td class="p-1.5 font-mono text-[11px] text-slate-300">${p ? `${p.fcRest > 0 ? p.fcRest : '--'} / ${p.fcMaxMeasured > 0 ? p.fcMaxMeasured + ' <span class="text-emerald-400">mes.</span>' : calcFcMaxGellish(p.age || 21)}` : ''}</td>
+          <td class="p-1.5 text-[11px] ${p ? 'text-emerald-400' : 'text-slate-500'}">${p ? 'QR actif' : 'Pas de QR'}</td>
+          <td class="p-1.5 text-right whitespace-nowrap">
+            ${p ? `<button onclick="showQr(${num})" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">QR</button>
+                   <button onclick="renewQr(${num})" class="${btn} bg-slate-800 hover:bg-rose-900/50 text-rose-300" title="Nouvel étudiant sur ce capteur : l'ancien QR ne fonctionne plus">Nouveau QR</button>`
+                : `<button onclick="createQr(${num})" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Créer le QR</button>`}
+          </td></tr>`;
+      }).join('');
+
+      const numOptions = nums.map(({ num }) => `<option value="${num}">N° ${num}</option>`).join('');
+
+      body.innerHTML = `
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-emerald-300">Connecté : ${escHtml(dbState.user.email)}</span>
+          <button onclick="dbLogout()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-300">Se déconnecter</button>
+        </div>
+
+        <label class="flex items-start gap-2 text-xs text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg p-2">
+          <input type="checkbox" ${liveStreamEnabled() ? 'checked' : ''} onchange="setLiveStreamEnabled(this.checked)" class="mt-0.5 w-4 h-4 accent-rose-600">
+          <span><b>Diffuser la FC en direct</b> vers l'espace de chaque utilisateur dont le capteur est appairé ici (onglet « En direct » de sa page). Utile sur iPhone / iPad.
+            <span id="liveStreamState" class="block mt-1 text-[11px]">${liveStreamStateHtml()}</span>
+            <span class="block mt-1 text-[10px] text-slate-500">Votre UID : <span class="font-mono select-all text-slate-300">${escHtml(dbState.user.uid)}</span></span></span>
+        </label>
+
+        <div class="space-y-1">
+          <label class="text-[11px] text-slate-400 block">Adresse de la page étudiant (GitHub Pages), ex. https://votre-compte.github.io/staps-polar/etudiant.html</label>
+          <div class="flex gap-2">
+            <input id="dbStudentUrl" type="url" value="${escHtml(getStudentPageUrl())}" placeholder="https://…/etudiant.html" class="${inp} flex-1">
+            <button onclick="setStudentPageUrl(document.getElementById('dbStudentUrl').value); renderDbModal(); showToast('Adresse enregistrée.', 'success')" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Enregistrer</button>
+          </div>
+          ${urlSet ? '' : '<p class="text-[11px] text-amber-300">Renseignez cette adresse pour pouvoir afficher les QR codes.</p>'}
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[10px] uppercase tracking-wider text-slate-400">Utilisateurs (table de mappage) et QR codes</span>
+            <span class="space-x-1">
+              <button onclick="createMissingQr()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Créer les QR manquants</button>
+              <button onclick="printAllQr()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Imprimer les fiches QR</button>
+            </span>
+          </div>
+          <div class="max-h-56 overflow-y-auto rounded-lg border border-slate-800">
+            <table class="w-full text-xs"><thead class="bg-slate-900 text-[10px] uppercase text-slate-500 text-left sticky top-0">
+              <tr><th class="p-1.5">N°</th><th class="p-1.5">Capteur</th><th class="p-1.5">Âge</th><th class="p-1.5">FC min / max</th><th class="p-1.5">État</th><th class="p-1.5"></th></tr>
+            </thead><tbody>${rows || '<tr><td colspan="6" class="p-2 text-slate-500 italic">Table de mappage vide.</td></tr>'}</tbody></table>
+          </div>
+        </div>
+
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Sessions enregistrées</div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="dbSessionsNum" class="${inp}"><option value="">Choisir un n°…</option><option value="all">Tous les utilisateurs</option>${numOptions}</select>
+            <button onclick="loadSessionsList()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Afficher</button>
+            <button onclick="openSelectedSessions()" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Bilan des sessions cochées</button>
+            <button onclick="deleteSelectedSessions()" class="${btn} bg-slate-800 hover:bg-rose-900/50 text-rose-300">Supprimer</button>
+          </div>
+          <div id="dbSessionsList" class="mt-2 max-h-56 overflow-y-auto space-y-1"></div>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+          <span id="dbStatusText" class="text-[11px] text-slate-400"></span>
+          <button onclick="exportWholeBase()" class="${btn} bg-emerald-700 hover:bg-emerald-600 text-white">Exporter toute la base (JSON)</button>
+        </div>`;
+      renderSessionsList();
+    }
+
+    async function saveProfileAge(num, value) {
+      const p = dbState.profiles[num];
+      const age = parseInt(value, 10);
+      if (!p || !(age >= 10 && age <= 99)) return;
+      try {
+        await fbDb.collection('profiles').doc(p.code).update({ age });
+        p.age = age;
+        showToast(`Âge du n°${num} enregistré.`, 'success');
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
+    }
+
+    async function createQr(num) {
+      try { await createProfileFor(num, false); renderDbModal(); showQr(num); }
+      catch (e) { showToast('Création impossible : ' + (e.code || e.message), 'error'); }
+    }
+    async function renewQr(num) {
+      if (!confirm(`Nouveau QR pour le n°${num} ? L'ancien QR ne fonctionnera plus. Les sessions déjà enregistrées restent dans la base (visibles par vous seul).`)) return;
+      try { await createProfileFor(num, true); renderDbModal(); showQr(num); }
+      catch (e) { showToast('Création impossible : ' + (e.code || e.message), 'error'); }
+    }
+    async function createMissingQr() {
+      const nums = Object.values(state.sensorMapping).map(Number).filter(n => !dbState.profiles[n]);
+      try {
+        for (const n of nums) { dbStatus(`Création du QR n°${n}…`); await createProfileFor(n, false); }
+        dbStatus(nums.length ? `${nums.length} QR créé(s).` : 'Tous les QR existent déjà.');
+        renderDbModal();
+      } catch (e) { showToast('Création impossible : ' + (e.code || e.message), 'error'); }
+    }
+
+    function qrSvg(text, cell) {
+      if (typeof qrcode !== 'function') return '<p class="text-xs text-rose-300">Générateur de QR indisponible (hors ligne ?)</p>';
+      const qr = qrcode(0, 'M');
+      qr.addData(text);
+      qr.make();
+      return qr.createSvgTag(cell || 5, 2);
+    }
+
+    function showQr(num) {
+      const p = dbState.profiles[num];
+      if (!p) return;
+      const link = studentLink(p.code);
+      if (!link) { showToast("Renseignez d'abord l'adresse de la page étudiant.", 'info'); return; }
+      document.getElementById('qrModalTitle').innerText = `Utilisateur n°${num} · capteur ${p.sensorId || sensorForNum(num) || '?'}`;
+      document.getElementById('qrModalImg').innerHTML = qrSvg(link, 6);
+      document.getElementById('qrModalLink').innerText = link;
+      document.getElementById('qrModal').classList.remove('hidden');
+    }
+    function closeQrModal() { document.getElementById('qrModal').classList.add('hidden'); }
+
+    function printAllQr() {
+      const list = Object.values(dbState.profiles).sort((a, b) => a.num - b.num);
+      if (!getStudentPageUrl()) { showToast("Renseignez d'abord l'adresse de la page étudiant.", 'info'); return; }
+      if (!list.length) { showToast('Aucun QR à imprimer : créez-les d\'abord.', 'info'); return; }
+      const cards = list.map(p => `
+        <div class="card"><div class="t">STAPS REIMS POLAR</div>
+          <div class="n">Utilisateur n°${p.num}</div><div class="s">Capteur ${escHtml(p.sensorId || sensorForNum(p.num))}</div>
+          ${qrSvg(studentLink(p.code), 4)}
+          <div class="h">Scannez pour consulter vos bilans de session</div></div>`).join('');
+      const w = window.open('', '_blank');
+      if (!w) { showToast('Fenêtre bloquée : autorisez les fenêtres pour cette page.', 'error'); return; }
+      w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Fiches QR</title><style>
+        body{font-family:Arial,sans-serif;margin:10mm}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}
+        .card{border:1px solid #999;border-radius:4mm;padding:4mm;text-align:center;break-inside:avoid}
+        .t{font-size:9pt;font-weight:bold;color:#be123c}.n{font-size:16pt;font-weight:bold;margin-top:2mm}.s{font-size:9pt;color:#555;font-family:monospace}
+        .card svg{width:42mm;height:42mm;margin:2mm auto;display:block}.h{font-size:8pt;color:#555}
+      </style></head><body><div class="g">${cards}</div><script>window.onload=()=>window.print()<\/script></body></html>`);
+      w.document.close();
+    }
+
+    // --- sauvegarde du bilan affiché ---
+    function studentToSessionRecord(student) {
+      const pts = student.history.filter(h => h.phase === 'MAIN_SESSION' && h.hr > 0);
+      if (!pts.length) return null;
+      let tMin = Infinity, tMax = -Infinity;
+      pts.forEach(h => { if (h.time < tMin) tMin = h.time; if (h.time > tMax) tMax = h.time; });
+      const len = Math.min(tMax - tMin + 1, MAX_SESSION_SECONDS);
+      const hr = new Array(len).fill(null);
+      pts.forEach(h => { const i = h.time - tMin; if (i < len) hr[i] = h.hr; });
+      const base = student.startEpoch || state.sessionStartedAt || Date.now();
+      return {
+        num: Number(student.studentNumber),
+        sensorId: student.realSensorId || (student.sensorId !== 'CSV' ? student.sensorId : '') || sensorForNum(student.studentNumber) || '',
+        t0: Math.round((base + tMin * 1000) / 1000) * 1000,
+        hr,
+        age: Number(student.age) || 21,
+        fcRest: Number(student.fcRest) || 0,
+        fcMax: Number(student.fcMax) || calcFcMaxGellish(Number(student.age) || 21),
+        source: student.imported ? (student.importSource || 'import') : 'direct',
+        savedAt: Date.now(),
+        by: 'enseignant'
+      };
+    }
+
+    async function saveBilanToBase() {
+      if (!dbState.teacher) { showToast('Connectez-vous à la base pour sauvegarder.', 'info'); openDbModal(); return; }
+      if (!state.students.length) { showToast('Aucun bilan à sauvegarder.', 'info'); return; }
+      const missing = [], saved = [], skipped = [];
+      for (const s of state.students) {
+        if (s.importSource === 'base') { skipped.push(s.studentNumber); continue; }   // déjà dans la base
+        const rec = studentToSessionRecord(s);
+        if (!rec) continue;
+        let p = dbState.profiles[rec.num];
+        if (!p) { missing.push(rec.num); continue; }
+        try {
+          await fbDb.collection('profiles').doc(p.code).collection('sessions').doc(`s${rec.t0}`).set(rec, { merge: true });
+          saved.push(rec.num);
+        } catch (e) {
+          showToast(`N°${rec.num} : sauvegarde impossible (${e.code || e.message})`, 'error');
+        }
+      }
+      if (saved.length) showToast(`${saved.length} session(s) sauvegardée(s) dans la base.`, 'success');
+      if (missing.length) showToast(`Pas de QR pour le(s) n° ${[...new Set(missing)].join(', ')} : créez-le(s) dans « Base », puis sauvegardez à nouveau.`, 'error');
+      if (!saved.length && !missing.length && skipped.length) showToast('Ces sessions viennent déjà de la base.', 'info');
+    }
+
+    // --- liste, ouverture et suppression des sessions enregistrées ---
+    async function loadSessionsList() {
+      const sel = document.getElementById('dbSessionsNum').value;
+      if (!sel) return;
+      dbStatus('Chargement des sessions…');
+      try {
+        const out = [];
+        if (sel === 'all') {
+          const snap = await fbDb.collectionGroup('sessions').get();
+          snap.docs.forEach(d => out.push({ ref: d.ref, ...d.data() }));
+        } else {
+          const profs = await fbDb.collection('profiles').where('num', '==', Number(sel)).get();   // QR actuel et anciens
+          for (const pd of profs.docs) {
+            const snap = await pd.ref.collection('sessions').get();
+            snap.docs.forEach(d => out.push({ ref: d.ref, oldQr: !pd.data().active, ...d.data() }));
+          }
+        }
+        out.sort((a, b) => (b.t0 || 0) - (a.t0 || 0));
+        dbState.sessionsCache = out;
+        dbStatus(`${out.length} session(s).`);
+        renderSessionsList();
+      } catch (e) {
+        dbStatus('');
+        showToast('Lecture impossible : ' + (e.code || e.message), 'error');
+      }
+    }
+
+    function sessionSummaryText(r) {
+      const n = (r.hr || []).filter(v => v != null);
+      const avg = n.length ? Math.round(n.reduce((a, b) => a + b, 0) / n.length) : '--';
+      const d = new Date(r.t0);
+      return `${d.toLocaleDateString('fr-FR')} ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · ${formatTotalDuration((r.hr || []).length)} · moy ${avg} bpm`;
+    }
+
+    function renderSessionsList() {
+      const el = document.getElementById('dbSessionsList');
+      if (!el) return;
+      const list = dbState.sessionsCache;
+      if (!list.length) { el.innerHTML = ''; return; }
+      el.innerHTML = list.map((r, i) => `
+        <label class="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800 bg-slate-900/60 text-xs cursor-pointer">
+          <input type="checkbox" data-si="${i}" class="w-4 h-4 accent-rose-600">
+          <span class="font-mono font-bold text-slate-200 w-14">N° ${r.num}</span>
+          <span class="text-slate-300 flex-1">${escHtml(sessionSummaryText(r))}${r.activity ? ` <b class="text-polar-400">(${escHtml(r.activity)})</b>` : ''}</span>
+          <button type="button" onclick="event.preventDefault(); editSessionActivity(${i})" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300" title="Préciser le type d'activité">Activité</button>
+          <span class="text-[10px] text-slate-500">${r.by === 'etudiant' ? 'étudiant' : 'enseignant'}${r.oldQr ? ' · ancien QR' : ''}</span>
+        </label>`).join('');
+    }
+
+    function checkedSessions() {
+      return Array.from(document.querySelectorAll('#dbSessionsList input[data-si]:checked')).map(x => dbState.sessionsCache[+x.dataset.si]);
+    }
+
+    function openSelectedSessions() {
+      const recs = checkedSessions();
+      if (!recs.length) { showToast('Cochez au moins une session.', 'info'); return; }
+      if (!confirmReplaceBilan()) return;
+      const students = recs.map(r => {
+        const samples = (r.hr || []).map((v, i) => (v == null ? null : { t: i, hr: v })).filter(Boolean);
+        const st = buildImportedStudent({ samples, rate: 1, fcMaxMeasured: r.fcMax > 0 ? r.fcMax : 0 }, r.num, `Utilisateur n°${r.num}`, r.age || 21, r.fcRest || computeReliableRest(samples.map(x => x.hr)));
+        st.startEpoch = r.t0;
+        st.realSensorId = r.sensorId;
+        st.importSource = 'base';
+        st.activity = r.activity || '';
+        return st;
+      });
+      closeDbModal();
+      showImportedBilan(students, `${students.length} session(s) chargée(s) depuis la base.`);
+    }
+
+    async function editSessionActivity(i) {
+      const r = dbState.sessionsCache[i];
+      if (!r) return;
+      const v = prompt("Type d'activité de cette session (laisser vide pour l'effacer) :", r.activity || '');
+      if (v === null) return;
+      const val = v.trim().slice(0, 40);
+      try {
+        await r.ref.update({ activity: val });
+        r.activity = val;
+        renderSessionsList();
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
+    }
+
+    async function deleteSelectedSessions() {
+      const recs = checkedSessions();
+      if (!recs.length) { showToast('Cochez au moins une session.', 'info'); return; }
+      if (!confirm(`Supprimer définitivement ${recs.length} session(s) de la base ? Cette action est irréversible.`)) return;
+      let n = 0;
+      for (const r of recs) { try { await r.ref.delete(); n++; } catch (e) { showToast('Suppression impossible : ' + (e.code || e.message), 'error'); } }
+      showToast(`${n} session(s) supprimée(s).`, 'success');
+      loadSessionsList();
+    }
+
+    async function exportWholeBase() {
+      dbStatus('Export en cours…');
+      try {
+        const profs = await fbDb.collection('profiles').get();
+        const out = { exportedAt: new Date().toISOString(), profiles: [] };
+        for (const pd of profs.docs) {
+          const sessions = await pd.ref.collection('sessions').get();
+          out.profiles.push({ code: pd.id, ...pd.data(), sessions: sessions.docs.map(d => ({ id: d.id, ...d.data() })) });
+        }
+        const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `Base_STAPS_POLAR_${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+        dbStatus(`Export : ${out.profiles.length} profil(s).`);
+      } catch (e) {
+        dbStatus('');
+        showToast('Export impossible : ' + (e.code || e.message), 'error');
+      }
+    }
+
+    // ===== Mode vignettes : tous les capteurs connectés, un écran partagé en vignettes =====
+    let tileModeActive = false;
+    let tileSignature = '';
+    let tileRefs = {};
+    const TILE_ZONE_NAMES = ['Sédentaire', 'Intensité faible', 'Intensité modérée', 'Forte intensité', 'Très forte intensité'];
+
+    // Choisit le nombre de colonnes qui exploite au mieux l'écran (vignettes proches d'un rapport 1,5:1)
+    function computeTileGrid(n, W, H) {
+      let best = { cols: 1, rows: n, score: Infinity };
+      for (let cols = 1; cols <= n; cols++) {
+        const rows = Math.ceil(n / cols);
+        const ratio = (W / cols) / (H / rows);
+        const score = Math.abs(Math.log(ratio / 1.5)) + 1.2 * ((cols * rows - n) / n);
+        if (score < best.score) best = { cols, rows, score };
+      }
+      return best;
+    }
+
+    function layoutTiles() {
+      const overlay = document.getElementById('tilesOverlay');
+      const grid = document.getElementById('tilesGrid');
+      const header = document.querySelector('header');
+      overlay.style.top = (header ? header.offsetHeight : 0) + 'px';
+
+      const n = state.students.length;
+      if (!n) return;
+      const W = overlay.clientWidth - 16;
+      const H = overlay.clientHeight - 16;
+      const { cols, rows } = computeTileGrid(n, W, H);
+      grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+    }
+
+    function buildTiles(students) {
+      const grid = document.getElementById('tilesGrid');
+      grid.innerHTML = '';
+      tileRefs = {};
+
+      if (!students.length) {
+        grid.style.gridTemplateColumns = '1fr';
+        grid.style.gridTemplateRows = '1fr';
+        grid.innerHTML = '<div class="flex items-center justify-center text-slate-500 text-sm text-center">Aucun capteur connecté.<br>Repassez en mode classique pour appairer des capteurs.</div>';
+        return;
+      }
+
+      students.forEach(s => {
+        const tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.title = 'Cliquer pour modifier le profil (âge, FC min)';
+        tile.onclick = () => openEditStudentModal(s.id);
+        tile.innerHTML = `
+          <div class="tl-top"><span class="tl-title" data-k="title"></span><span class="tl-zone" data-k="zone"></span></div>
+          <div class="tl-hr"><span data-k="hr">--</span><small>bpm</small></div>
+          <div class="tl-row three">
+            <div class="tl-cell"><span class="l">FC min</span><span class="v" data-k="rest">--</span></div>
+            <div class="tl-cell"><span class="l">FC réserve</span><span class="v" data-k="fcr">--</span></div>
+            <div class="tl-cell"><span class="l">FC max</span><span class="v" data-k="max">--</span></div>
+          </div>
+          <div class="tl-row five">
+            ${ZONES.map((z, i) => `<div class="tl-cell" data-z="${i}"><span class="l" style="color:${z.color}">Z${i + 1}<span class="tl-name"> ${TILE_ZONE_NAMES[i]}</span></span><span class="v" data-k="z${i}">--</span></div>`).join('')}
+          </div>`;
+        grid.appendChild(tile);
+
+        const refs = { tile, zoneCells: Array.from(tile.querySelectorAll('[data-z]')) };
+        tile.querySelectorAll('[data-k]').forEach(el => { refs[el.dataset.k] = el; });
+        tileRefs[s.id] = refs;
+      });
+    }
+
+    function updateTiles() {
+      if (!tileModeActive) return;
+      const students = [...state.students].sort((a, b) => a.studentNumber - b.studentNumber);
+      const sig = students.map(s => s.id).join('|');
+      if (sig !== tileSignature) {
+        tileSignature = sig;
+        buildTiles(students);
+        layoutTiles();
+      }
+
+      students.forEach(s => {
+        const r = tileRefs[s.id];
+        if (!r) return;
+
+        const hasHr = s.hasRealHr || !s.characteristic;
+        const t = (s.fcRest > 0 && s.thresholds) ? s.thresholds : null;   // même logique que la pré-session : cases vides sans FC min
+        const measuring = s.restPhase === 'measuring';
+        const blank = measuring ? '…' : '--';
+
+        r.title.textContent = s.name;
+        r.hr.textContent = s.hrProvisional ? '?' : ((hasHr && s.currentHr) ? s.currentHr : '--');
+        r.rest.textContent = t ? s.fcRest : blank;
+        r.fcr.textContent = t ? s.fcr : blank;
+        r.max.textContent = s.fcMax || '--';
+
+        if (t) {
+          const b = [`< ${t.Z1}`, `${t.Z1}-${t.Z2}`, `${t.Z2}-${t.Z3}`, `${t.Z3}-${t.Z4}`, `> ${t.Z4}`];
+          b.forEach((txt, i) => { r['z' + i].textContent = txt; });
+        } else {
+          for (let i = 0; i < 5; i++) r['z' + i].textContent = blank;
+        }
+
+        const zone = (t && hasHr && s.currentHr) ? getKarvonenZone(s, s.currentHr) : null;
+        const color = zone ? zone.color : '#94a3b8';
+        r.tile.style.borderColor = zone ? zone.color : '#334155';
+        r.hr.style.color = zone ? zone.color : '#e2e8f0';
+
+        if (zone) {
+          const idx = ZONES.findIndex(z => z.name === zone.name);
+          r.zone.textContent = `${zone.name} ${TILE_ZONE_NAMES[idx]}`;
+          r.zone.style.color = color;
+          r.zoneCells.forEach((c, i) => { c.style.opacity = i === idx ? '1' : '0.55'; c.style.borderColor = i === idx ? zone.color : '#1e293b'; });
+        } else {
+          r.zone.textContent = measuring ? 'Mesure FC min en cours'
+            : (s.restPhase === 'manual-required' ? 'Saisir la FC min' : (t ? '' : 'FC min à mesurer'));
+          r.zone.style.color = '#94a3b8';
+          r.zoneCells.forEach(c => { c.style.opacity = '1'; c.style.borderColor = '#1e293b'; });
+        }
+      });
+    }
+
+    // ===== Mode import : bilan uniquement =====
+    // Mode import = des utilisateurs issus d'un import CSV sont chargés (aucun capteur réel)
+    function isImportMode() {
+      return state.students.some(s => s.imported);
+    }
+
+    // Quitte le mode import : les utilisateurs importés ne deviennent jamais des « capteurs connectés »
+    function purgeImportedStudents() {
+      if (!isImportMode() && !state.liveBackup) return;
+      const keep = state.students.filter(s => !s.imported);
+      state.students = (state.liveBackup || []).concat(keep);   // capteurs connectés retrouvés
+      state.liveBackup = null;
+      state.activeStudentId = state.students.length ? state.students[0].id : null;
+    }
+
+    // Le mode vignettes (FC instantanée) n'a pas de sens en mode import : bouton masqué
+    function refreshTilesButton() {
+      const btn = document.getElementById('tilesToggleButton');
+      if (!btn) return;
+      const imp = isImportMode();
+      if (imp && tileModeActive) toggleTilesMode();   // sortie des vignettes si on importe depuis ce mode
+      btn.classList.toggle('hidden', imp);
+      const preBtn = document.getElementById('preSessionButton');   // pas de pré-session en mode import
+      if (preBtn) preBtn.classList.toggle('hidden', imp);
+    }
+
+    // ===== Diffusion en direct vers les espaces utilisateurs (Realtime Database) =====
+    // live/{code secret} = FC actuelle + état de la session ; seul l'utilisateur qui a ce code peut le lire.
+    const LIVE_KEY = 'staps_polar_live_stream';
+    const liveStream = { refs: {}, error: '', lastOk: 0, count: 0 };
+    let fbRtdb = null;
+
+    function liveStreamEnabled() { try { return localStorage.getItem(LIVE_KEY) !== 'off'; } catch (e) { return true; } }
+    function setLiveStreamEnabled(on) {
+      try { localStorage.setItem(LIVE_KEY, on ? 'on' : 'off'); } catch (e) {}
+      if (!on) stopAllLiveStreams();
+    }
+
+    function stopAllLiveStreams() {
+      Object.values(liveStream.refs).forEach(r => { try { r.remove(); } catch (e) {} });
+      liveStream.refs = {};
+    }
+
+    function liveZoneCounts(s) {
+      const z = [0, 0, 0, 0, 0];
+      s.history.forEach(h => { if (h.phase === 'MAIN_SESSION') { const k = ZONES.findIndex(x => x.name === h.zone); if (k >= 0) z[k]++; } });
+      return z;
+    }
+
+    function pushLiveStreams() {
+      if (!fbRtdb || !dbState.teacher || !liveStreamEnabled()) return;
+      const seen = new Set();
+      state.students.forEach(s => {
+        if (s.imported || !s.characteristic) return;
+        const p = dbState.profiles[s.studentNumber];
+        if (!p) return;
+        seen.add(p.code);
+        let ref = liveStream.refs[p.code];
+        if (!ref) {
+          ref = fbRtdb.ref('live/' + p.code);
+          liveStream.refs[p.code] = ref;
+          try { ref.onDisconnect().remove(); } catch (e) {}   // appli fermée : la diffusion s'arrête d'elle-même
+        }
+        const data = {
+          num: Number(s.studentNumber),
+          hr: s.hasRealHr && s.currentHr ? s.currentHr : 0,
+          prov: !!s.hrProvisional,
+          t: Date.now(),
+          phase: state.sessionPhase,
+          elapsed: state.sessionSeconds,
+          z: liveZoneCounts(s),
+          preSession: s.restPhase === 'measuring',
+          age: Number(s.age) || 21,
+          fcRest: Number(s.fcRest) || 0,
+          fcMax: Number(s.fcMax) || 0
+        };
+        Promise.resolve(ref.set(data))
+          .then(() => { liveStream.lastOk = Date.now(); liveStream.error = ''; })
+          .catch(e => { liveStream.error = (e && (e.code || e.message)) || 'erreur inconnue'; console.warn('Diffusion impossible', e); });
+      });
+      liveStream.count = seen.size;
+      const st = document.getElementById('liveStreamState');
+      if (st) st.innerHTML = liveStreamStateHtml();
+      Object.keys(liveStream.refs).forEach(c => {
+        if (!seen.has(c)) { try { liveStream.refs[c].remove(); } catch (e) {} delete liveStream.refs[c]; }
+      });
+    }
+    setInterval(pushLiveStreams, 1000);
+
+    function liveStreamStateHtml() {
+      if (!fbRtdb) return '<span class="text-rose-300">Realtime Database non chargée (connexion internet ? adresse de la base ?)</span>';
+      if (!liveStreamEnabled()) return '<span class="text-slate-400">Diffusion désactivée.</span>';
+      if (liveStream.error) return `<span class="text-rose-300">Diffusion refusée : ${escHtml(liveStream.error)}.</span> <span class="text-slate-400">Vérifiez dans Realtime Database → Données : teachers → <span class="font-mono select-all">${escHtml(dbState.user ? dbState.user.uid : '?')}</span> = true, et que les règles sont publiées.</span>`;
+      const paired = state.students.filter(s => !s.imported && s.characteristic);
+      if (!paired.length) return '<span class="text-slate-400">Aucun capteur appairé : rien à diffuser.</span>';
+      if (!liveStream.count) return '<span class="text-amber-300">Capteur(s) appairé(s) mais sans QR : créez le QR du n° correspondant.</span>';
+      const ago = liveStream.lastOk ? Math.round((Date.now() - liveStream.lastOk) / 1000) : null;
+      return `<span class="text-emerald-300">Diffusion active pour ${liveStream.count} utilisateur(s)</span>${ago != null ? ` <span class="text-slate-400">· dernier envoi il y a ${ago} s</span>` : ' <span class="text-slate-400">· premier envoi en cours…</span>'}`;
+    }
+
+    // ===== Colonne des utilisateurs (1 à 20) : accès à l'espace de chaque utilisateur =====
+    const USER_RAIL_MIN = 20;
+
+    function railNumbers() {
+      const maxMapped = Math.max(0, ...Object.values(state.sensorMapping).map(Number).filter(Number.isFinite));
+      const n = Math.max(USER_RAIL_MIN, maxMapped);
+      return Array.from({ length: n }, (_, i) => i + 1);
+    }
+
+    function renderUserRail() {
+      const rail = document.getElementById('userRailList');
+      if (!rail) return;
+      const header = document.querySelector('header');
+      document.getElementById('userRail').style.top = (header ? header.offsetHeight : 0) + 'px';
+      const live = {};
+      state.students.concat(state.liveBackup || []).forEach(s => { if (!s.imported && s.characteristic) live[s.studentNumber] = s; });
+      const sig = railNumbers().map(n => `${n}:${live[n] ? (live[n].hasRealHr ? live[n].currentHr : 'c') : '-'}:${dbState.profiles[n] ? 1 : 0}`).join('|');
+      if (rail.dataset.sig === sig) return;
+      rail.dataset.sig = sig;
+      rail.innerHTML = railNumbers().map(n => {
+        const s = live[n];
+        const p = dbState.profiles[n];
+        const on = !!s;
+        const hr = s && s.hrProvisional ? '?' : (s && s.hasRealHr && s.currentHr ? s.currentHr : '');
+        const title = `Utilisateur n°${n}` + (on ? ' · capteur appairé' : ' · non appairé') + (p ? '' : ' · pas de QR');
+        return `<button onclick="openUserSpace(${n})" title="${title}"
+          class="w-11 h-11 rounded-xl flex flex-col items-center justify-center font-mono font-bold text-sm transition border
+          ${on ? 'bg-polar-600 text-white border-polar-400 shadow-lg shadow-polar-600/40' : 'bg-slate-900 text-slate-500 border-slate-800 hover:text-slate-300 hover:border-slate-600'}">
+          <span class="leading-none">${n}</span>
+          ${on ? `<span class="text-[9px] font-semibold leading-none mt-0.5 ${hr ? 'text-white/90' : 'text-white/60'}">${hr || '··'}</span>` : (p ? '' : '<span class="text-[8px] leading-none mt-0.5 text-slate-600">QR ?</span>')}
+        </button>`;
+      }).join('');
+    }
+
+    async function openUserSpace(num) {
+      if (!dbState.teacher) { showToast("Connectez-vous à la base pour ouvrir l'espace d'un utilisateur.", 'info'); openDbModal(); return; }
+      if (!getStudentPageUrl()) { showToast("Renseignez d'abord l'adresse de la page étudiant dans « Base ».", 'info'); openDbModal(); return; }
+      await refreshProfilesQuietly();
+      const p = dbState.profiles[num];
+      if (!p) { showToast(`Pas encore de QR pour le n°${num} : créez-le dans « Base ».`, 'info'); openDbModal(); return; }
+      document.getElementById('userSpaceTitle').innerText = `Espace de l'utilisateur n°${num}` + (p.sensorId ? ` · capteur ${p.sensorId}` : '');
+      const base = getStudentPageUrl().split('#')[0];
+      const sep = base.includes('?') ? '&' : '?';
+      document.getElementById('userSpaceFrame').src = `${base}${sep}v=${Date.now()}#c=${p.code}&vue=enseignant`;   // évite une ancienne version en cache
+      document.getElementById('userSpaceModal').classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    }
+
+    async function closeUserSpace() {
+      document.getElementById('userSpaceModal').classList.add('hidden');
+      document.getElementById('userSpaceFrame').src = 'about:blank';
+      document.body.style.overflow = tileModeActive ? 'hidden' : '';
+      await refreshProfilesQuietly();   // âge / FC min / FC max éventuellement modifiés dans l'espace
+      state.students.forEach(s => { if (!s.imported) applyProfileToStudentIfChanged(s); });
+      renderUserRail();
+      updatePhysioFrame();
+    }
+
+    // Après consultation de l'espace : reprise des valeurs du profil pour un capteur connecté (sans écraser une pré-session en cours)
+    function applyProfileToStudentIfChanged(student) {
+      const p = dbState.profiles[student.studentNumber];
+      if (!p || student.restPhase === 'measuring') return;
+      student.age = p.age || student.age;
+      student.fcMaxMeasured = p.fcMaxMeasured > 0 ? p.fcMaxMeasured : 0;
+      if (p.fcRest > 0 && student.restPhase !== 'done') { student.fcRest = p.fcRest; student.restPhase = 'manual'; }
+      student.profileStamp = p.updatedAt || p.createdAt || 0;
+      calculateZones(student);
+    }
+
+    function toggleTilesMode() {
+      if (!tileModeActive && isImportMode()) return;   // entrée interdite en mode import
+      tileModeActive = !tileModeActive;
+      document.getElementById('tilesOverlay').classList.toggle('hidden', !tileModeActive);
+      document.getElementById('tilesToggleText').innerText = 'Vignettes';   // rouge = mode vignettes actif
+      document.body.style.overflow = tileModeActive ? 'hidden' : '';
+      if (tileModeActive) {
+        tileSignature = '';
+        document.getElementById('tilesOverlay').style.top = (document.querySelector('header').offsetHeight) + 'px';
+        updateTiles();
+      }
+    }
+
+    window.addEventListener('resize', () => { if (tileModeActive) layoutTiles(); });
+
+    function refreshHeaderButtons() {
+      const imp = state.students.find(s => s.imported);
+      const src = imp ? (imp.importSource || '') : '';
+      const on = {
+        preSessionButton: !!(state.preSession && state.preSession.active),
+        tilesToggleButton: tileModeActive,
+        mainSessionActionButton: state.sessionPhase === 'MAIN_SESSION',
+        dbButton: src === 'base' || !document.getElementById('dbModal').classList.contains('hidden'),
+        sensorImportButton: src === 'capteur' || !document.getElementById('sensorRecModal').classList.contains('hidden'),
+        csvImportButton: src.startsWith('csv')
+      };
+      Object.entries(on).forEach(([id, v]) => { const b = document.getElementById(id); if (b) b.classList.toggle('hb-on', !!v); });
+      // Bilan chargé depuis la base : déjà sauvegardé, pas de bouton « Sauvegarder »
+      const fromBase = state.students.length > 0 && state.students.every(s => s.importSource === 'base');
+      const save = document.getElementById('saveBilanButton'), badge = document.getElementById('bilanFromBaseBadge');
+      if (save) save.classList.toggle('hidden', fromBase);
+      if (badge) { badge.classList.toggle('hidden', !fromBase); badge.classList.toggle('flex', fromBase); }
+      // Icône : ▶ pour démarrer, ■ pour arrêter une session en cours
+      const running = state.sessionPhase === 'MAIN_SESSION';
+      const ic = document.getElementById('mainSessionIcon');
+      if (ic && ic.dataset.running !== String(running)) {
+        ic.dataset.running = String(running);
+        ic.innerHTML = `<i data-lucide="${running ? 'square' : 'play'}" class="w-4 h-4"></i>`;
+        try { lucide.createIcons(); } catch (e) {}
+      }
+      const sb = document.getElementById('mainSessionActionButton');
+      if (sb) sb.title = state.sessionPhase === 'MAIN_SESSION' ? 'Terminer la session (et générer le bilan)' : 'Démarrer une session';
+    }
+    setInterval(() => { refreshTilesButton(); updateTiles(); renderUserRail(); refreshHeaderButtons(); }, 500);
+
+    function exportCSV() {
+      if (!state.students.length) {
+        showToast('Aucune donnée à exporter.', 'error');
+        return;
+      }
+
+      let csv = "data:text/csv;charset=utf-8,";
+      csv += "Num_Utilisateur;Nom;ID_Capteur;Age;FC_Max;FC_Repos;FCR;Z1_Sedentaire;Z2_Intensite_faible;Z3_Intensite_moderee;Z4_Forte_intensite;Z5_Tres_forte_intensite;FC_Moyenne;FC_Max_Atteinte\n";
+
+      const sorted = [...state.students].sort((a, b) => a.studentNumber - b.studentNumber);
+
+      sorted.forEach(student => {
+        const totalSeconds = Object.values(student.zonesTime || {}).reduce((a, b) => a + b, 0) || 1;
+        const hrs = student.history.filter(h => h.phase === 'MAIN_SESSION').map(h => h.hr);
+        const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '';
+        const maxHr = hrs.length ? Math.max(...hrs) : '';
+
+        const formatZone = (seconds) => {
+          const pct = Math.round((seconds / totalSeconds) * 100);
+          const m = Math.floor(seconds / 60);
+          const s = (seconds % 60).toString().padStart(2, '0');
+          return `"${m}:${s} (${pct}%)"`;
+        };
+
+        const row = [
+          student.studentNumber,
+          `"${student.name}"`,
+          `"${student.sensorId || ''}"`,
+          student.age,
+          student.fcMax,
+          student.fcRest,
+          student.fcr,
+          formatZone(student.zonesTime.Z1),
+          formatZone(student.zonesTime.Z2),
+          formatZone(student.zonesTime.Z3),
+          formatZone(student.zonesTime.Z4),
+          formatZone(student.zonesTime.Z5),
+          avgHr,
+          maxHr
+        ].join(";");
+
+        csv += row + "\n";
+      });
+
+      const encoded = encodeURI(csv);
+      const link = document.createElement("a");
+      link.setAttribute("href", encoded);
+      link.setAttribute("download", `Bilan_STAPS_POLAR_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      showToast('Export CSV généré avec succès', 'success');
+    }
+
+    async function exportPDF() {
+      if (!state.students.length) {
+        showToast('Aucune donnée à exporter.', 'error');
+        return;
+      }
+
+      try {
+        showToast('Génération du document PDF en cours...', 'info');
+
+        const summaryElement = document.getElementById('sessionSummarySection');
+        if (!summaryElement) return;
+
+        const canvas = await html2canvas(summaryElement, {
+          scale: 2,
+          backgroundColor: '#020617',
+          useCORS: true,
+          logging: false
+        });
+
+        const imgData = canvas.toDataURL('image/png');
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF('p', 'mm', 'a4');
+
+        const imgWidth = 210;
+        const pageHeight = 297;
+        const imgHeight = (canvas.height * imgWidth) / canvas.width;
+        let heightLeft = imgHeight;
+        let position = 0;
+
+        pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+        heightLeft -= pageHeight;
+
+        while (heightLeft >= 0) {
+          position = heightLeft - imgHeight;
+          pdf.addPage();
+          pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+          heightLeft -= pageHeight;
+        }
+
+        pdf.save(`Bilan_STAPS_POLAR_${new Date().toISOString().slice(0, 10)}.pdf`);
+        showToast('Document PDF exporté avec succès', 'success');
+
+      } catch (err) {
+        console.error("Erreur génération PDF:", err);
+        showToast('Erreur lors de la génération du PDF.', 'error');
+      }
+    }
+
+    setInterval(() => {
+      if (state.sessionPhase !== 'MAIN_SESSION') return;
+
+      state.sessionSeconds++;
+
+      const timerText = document.getElementById('timerText');
+      if (timerText) {
+        timerText.innerText = formatDuration(state.sessionSeconds);
+      }
+
+      
+    }, 1000);
+
+    window.onload = function () {
+      lucide.createIcons();
+      initFirebase();
+      initLiveChart();
+      renderStudentsGrid();
+      updatePhysioFrame();
+    };
+  </script>
+  <script>
+    // Service worker limité à cette page (la page étudiant du même dépôt n'est pas concernée)
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      navigator.serviceWorker.register('sw-prof.js', { scope: location.pathname })
+        .catch(e => console.warn('Service worker non enregistré', e));
+    }
+  </script>
+</body>
+</html>
