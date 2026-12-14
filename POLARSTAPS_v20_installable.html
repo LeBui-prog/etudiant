@@ -1239,8 +1239,6 @@
       if ((k.noContactRun || 0) >= 5) { k.confirmed = false; return false; }   // 5 pulsations d'affilée sans contact
       const errs = k.errLog || [];
       if (errs.length >= 5 && errs.filter(e => e === 0).length / errs.length >= 0.6) { k.confirmed = false; return false; }   // erreurs à 0 : signature d'un capteur posé
-      const q = ppiQuality(k);
-      if (q && q.erratic) { k.confirmed = false; return false; }   // pulsations incohérentes : capteur posé qui signale un contact
       // Porté : au moins 3 pulsations avec contact en 8 s (quelle que soit leur qualité)
       const hits8 = (k.hits || []).filter(t => now - t < 8000).length;
       if (hits8 >= 3) { k.confirmed = true; return true; }
@@ -1329,7 +1327,7 @@
           + (k.started ? `<br>contact peau géré : ${k.supported ? 'oui' : 'non'} · contact peau : ${k.contact ? 'oui' : 'non'} · dernier intervalle : ${k.lastPpi} ms, il y a ${Math.round((Date.now() - k.at) / 1000)} s`
             + `<br>erreur estimée : ${k.lastErr} ms · mesure perturbée : ${k.lastBlocker ? 'oui' : 'non'} · pulsations en 10 s : ${(k.hits || []).filter(t => Date.now() - t < 10000).length}`
             + `<br>8 dernières (intervalle/erreur, B = perturbée, c = contact) : ${(k.log || []).join('  ')}`
-            + (() => { const q = ppiQuality(k); return q ? `<br>qualité : intervalles irréguliers ${Math.round(q.jumpRatio * 100)} % (seuil ${ERRATIC_JUMP_RATIO * 100} %) · erreur relative médiane ${Math.round(q.relErr * 100)} % (seuil ${ERRATIC_REL_ERR * 100} %)${q.erratic ? ' → <b>incohérent</b>' : ''}` : ''; })() : '');
+            + (() => { const q = ppiQuality(k); return q ? `<br>qualité : intervalles irréguliers ${Math.round(q.jumpRatio * 100)} % (seuil ${ERRATIC_JUMP_RATIO * 100} %) · erreur relative médiane ${Math.round(q.relErr * 100)} % (seuil ${ERRATIC_REL_ERR * 100} %)${q.erratic ? ' → incohérent (indicatif, sans effet)' : ''}` : ''; })() : '');
       }
     }, 1000);
 
@@ -1406,7 +1404,7 @@
     function handleHeartRateValue(studentId, value) {
       const hrRaw = readValidHr(value);
       const owner = state.students.concat(state.liveBackup || []).find(x => x.id === studentId);
-      const hrRead = isImplausibleLowHr(owner, hrRaw) ? null : hrRaw;
+      const hrRead = hrRaw;   // aucune correction : la FC du capteur est gardée telle quelle
       recordRawFrame(studentId, value);
       const holder = state.students.concat(state.liveBackup || []).find(x => x.id === studentId);
       if (holder && hrRead != null) { (holder.recentHr = holder.recentHr || []).push({ t: Date.now(), hr: hrRead }); if (holder.recentHr.length > 40) holder.recentHr.shift(); }

@@ -474,8 +474,6 @@
       if ((k.noContactRun || 0) >= 5) { k.confirmed = false; return false; }   // 5 pulsations d'affilée sans contact
       const errs = k.errLog || [];
       if (errs.length >= 5 && errs.filter(e => e === 0).length / errs.length >= 0.6) { k.confirmed = false; return false; }   // erreurs à 0 : signature d'un capteur posé
-      const q = ppiQuality(k);
-      if (q && q.erratic) { k.confirmed = false; return false; }   // pulsations incohérentes : capteur posé qui signale un contact
       // Porté : au moins 3 pulsations avec contact en 8 s (quelle que soit leur qualité)
       const hits8 = (k.hits || []).filter(t => now - t < 8000).length;
       if (hits8 >= 3) { k.confirmed = true; return true; }
@@ -564,7 +562,7 @@
         if (!device.gatt.connected) { await device.gatt.connect(); own.connectedHere = true; }
         const ch = await (await device.gatt.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
         own.device = device; own.ch = ch;
-        own.onValue = e => { if (own) { const raw = plausibleHr(parseHr(e.target.value)); if (raw != null) { (own.recentHr = own.recentHr || []).push({ t: Date.now(), hr: raw }); if (own.recentHr.length > 40) own.recentHr.shift(); } own.current = (isWorn(own) === false || wornPending(own)) ? null : raw; if (own.current != null) own.gotHr = true; own.provHr = wornPending(own) ? raw : null; own.lastAt = Date.now(); } };
+        own.onValue = e => { if (own) { const raw = parseHr(e.target.value); if (raw != null) { (own.recentHr = own.recentHr || []).push({ t: Date.now(), hr: raw }); if (own.recentHr.length > 40) own.recentHr.shift(); } own.current = (isWorn(own) === false || wornPending(own)) ? null : raw; if (own.current != null) own.gotHr = true; own.provHr = wornPending(own) ? raw : null; own.lastAt = Date.now(); } };
         ch.addEventListener('characteristicvaluechanged', own.onValue);
         await ch.startNotifications();
         startPpiStream(device.gatt, own);   // contact avec la peau (le signal FC du Verity Sense ne l'indique pas)
