@@ -69,6 +69,9 @@
       backdrop-filter: blur(8px);
       border: 1px solid rgba(255,255,255,0.05);
     }
+    /* FC en attente de confirmation du port du capteur : « -- » clignotant */
+    @keyframes hrBlink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+    .hr-wait { animation: hrBlink 1s ease-in-out infinite; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #0f172a; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
@@ -937,7 +940,7 @@
 
           <div class="flex items-center space-x-3 shrink-0">
             <div class="text-right font-mono">
-              <span id="card_hr_${student.id}" class="text-sm font-bold text-polar-400">${student.currentHr || '--'}</span>
+              <span id="card_hr_${student.id}" class="text-sm font-bold text-polar-400 ${student.hrProvisional ? 'hr-wait' : ''}">${student.currentHr || '--'}</span>
               <span class="text-[9px] text-slate-400 block">BPM</span>
             </div>
             <button onclick="event.stopPropagation(); openEditStudentModal('${student.id}')" class="text-slate-400 hover:text-slate-200 p-1" title="Modifier le profil">
@@ -1097,7 +1100,7 @@
       if (!student) {
         badge.innerText = 'n° --';
         const hrBoxEmpty = document.getElementById('activeStudentCurrentHr');
-        if (hrBoxEmpty) hrBoxEmpty.innerText = '--';
+        if (hrBoxEmpty) { hrBoxEmpty.innerText = '--'; hrBoxEmpty.classList.remove('hr-wait'); }
         title.innerText = 'Aucun utilisateur sélectionné';
         liveChartInstance.data.labels = [];
         liveChartInstance.data.datasets[0].data = [];
@@ -1108,7 +1111,7 @@
 
       badge.innerText = `n° ${student.studentNumber}`;
       const hrBox = document.getElementById('activeStudentCurrentHr');
-      if (hrBox) hrBox.innerText = (student.hasRealHr && student.currentHr) ? student.currentHr : '--';
+      if (hrBox) { hrBox.innerText = (student.hasRealHr && student.currentHr) ? student.currentHr : '--'; hrBox.classList.toggle('hr-wait', !!student.hrProvisional); }
       title.innerText = student.name;
 
       const labels = student.history.map(h => {
@@ -1332,12 +1335,14 @@
     function showNoHr(student, mark) {
       if (!mark) { purgeProvisional(student); student.hrProvisional = false; }
       student.currentHr = null;
-      const txt = mark || '--';
+      const txt = '--';
+      const wait = !!mark;   // recherche de la FC (vérification du port) : « -- » clignotant
       const activeCardHr = document.getElementById('activeStudentCurrentHr');
-      if (student.id === state.activeStudentId && activeCardHr) activeCardHr.innerText = txt;
+      if (student.id === state.activeStudentId && activeCardHr) { activeCardHr.innerText = txt; activeCardHr.classList.toggle('hr-wait', wait); }
       const cardHrEl = document.getElementById(`card_hr_${student.id}`);
       if (cardHrEl) {
         cardHrEl.innerText = txt;
+        cardHrEl.classList.toggle('hr-wait', wait);
         cardHrEl.title = mark ? 'Recherche de la FC : vérification que le capteur est porté (≈ 15-25 s)' : 'Pas de mesure : capteur non porté ou sans contact avec la peau';
       }
     }
@@ -1386,11 +1391,13 @@
       const activeCardHr = document.getElementById('activeStudentCurrentHr');
       if (student.id === state.activeStudentId && activeCardHr) {
         activeCardHr.innerText = pending ? `${hr}?` : hr;
+        activeCardHr.classList.remove('hr-wait');
       }
 
       const cardHrEl = document.getElementById(`card_hr_${student.id}`);
       if (cardHrEl) {
         cardHrEl.innerText = pending ? `${hr}? bpm` : `${hr} bpm`;
+        cardHrEl.classList.remove('hr-wait');
         cardHrEl.title = pending ? 'FC en cours de vérification (capteur porté ?) : gardée si le port est confirmé, effacée sinon' : '';
       }
 
@@ -3303,7 +3310,8 @@
         const blank = measuring ? '…' : '--';
 
         r.title.textContent = s.name;
-        r.hr.textContent = s.hrProvisional ? '?' : ((hasHr && s.currentHr) ? s.currentHr : '--');
+        r.hr.textContent = s.hrProvisional ? '--' : ((hasHr && s.currentHr) ? s.currentHr : '--');
+        r.hr.classList.toggle('hr-wait', !!s.hrProvisional);
         r.rest.textContent = t ? s.fcRest : blank;
         r.fcr.textContent = t ? s.fcr : blank;
         r.max.textContent = s.fcMax || '--';
@@ -3450,20 +3458,21 @@
       document.getElementById('userRail').style.top = (header ? header.offsetHeight : 0) + 'px';
       const live = {};
       state.students.concat(state.liveBackup || []).forEach(s => { if (!s.imported && s.characteristic) live[s.studentNumber] = s; });
-      const sig = railNumbers().map(n => `${n}:${live[n] ? (live[n].hasRealHr ? live[n].currentHr : 'c') : '-'}:${dbState.profiles[n] ? 1 : 0}`).join('|');
+      const sig = railNumbers().map(n => `${n}:${live[n] ? (live[n].hrProvisional ? 'w' : (live[n].hasRealHr ? live[n].currentHr : 'c')) : '-'}:${dbState.profiles[n] ? 1 : 0}`).join('|');
       if (rail.dataset.sig === sig) return;
       rail.dataset.sig = sig;
       rail.innerHTML = railNumbers().map(n => {
         const s = live[n];
         const p = dbState.profiles[n];
         const on = !!s;
-        const hr = s && s.hrProvisional ? '?' : (s && s.hasRealHr && s.currentHr ? s.currentHr : '');
+        const wait = !!(s && s.hrProvisional);
+        const hr = wait ? '--' : (s && s.hasRealHr && s.currentHr ? s.currentHr : '');
         const title = `Utilisateur n°${n}` + (on ? ' · capteur appairé' : ' · non appairé') + (p ? '' : ' · pas de QR');
         return `<button onclick="openUserSpace(${n})" title="${title}"
           class="w-11 h-11 rounded-xl flex flex-col items-center justify-center font-mono font-bold text-sm transition border
           ${on ? 'bg-polar-600 text-white border-polar-400 shadow-lg shadow-polar-600/40' : 'bg-slate-900 text-slate-500 border-slate-800 hover:text-slate-300 hover:border-slate-600'}">
           <span class="leading-none">${n}</span>
-          ${on ? `<span class="text-[9px] font-semibold leading-none mt-0.5 ${hr ? 'text-white/90' : 'text-white/60'}">${hr || '··'}</span>` : (p ? '' : '<span class="text-[8px] leading-none mt-0.5 text-slate-600">QR ?</span>')}
+          ${on ? `<span class="text-[9px] font-semibold leading-none mt-0.5 ${hr ? 'text-white/90' : 'text-white/60'} ${wait ? 'hr-wait' : ''}">${hr || '··'}</span>` : (p ? '' : '<span class="text-[8px] leading-none mt-0.5 text-slate-600">QR ?</span>')}
         </button>`;
       }).join('');
     }

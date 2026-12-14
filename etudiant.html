@@ -37,6 +37,9 @@
   <style>
     body { font-family: 'Inter', sans-serif; }
     .glass { background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.08); }
+    /* FC en attente de confirmation du port du capteur : « -- » clignotant */
+    @keyframes hrBlink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+    .hr-wait { animation: hrBlink 1s ease-in-out infinite; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
@@ -678,7 +681,7 @@
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div class="rounded-2xl p-4 text-center border-2" style="border-color:${zc}">
             <div class="text-[11px] text-slate-400">FC actuelle</div>
-            <div class="font-mono font-black text-7xl leading-none my-2" style="color:${zc}">${typeof prov !== 'undefined' && prov ? '?' : (hr || '--')}</div>
+            <div class="font-mono font-black text-7xl leading-none my-2" style="color:${zc}">${typeof prov !== 'undefined' && prov ? '<span class="hr-wait">--</span>' : (hr || '--')}</div>
             ${typeof prov !== 'undefined' && prov ? '<div class="text-[10px] text-slate-400">recherche de la FC (vérification du port du capteur)…</div>' : ''}
             <div class="text-sm font-bold" style="color:${zc}">${zi >= 0 ? `Z${zi + 1} ${ZONES[zi].label}` : (t ? '' : 'Zones : renseignez votre FC min (Mon profil)')}</div>
             <div class="font-mono text-lg text-slate-200 mt-2">${fmtLong(elapsed)}</div>
@@ -960,7 +963,7 @@
         ${message ? `<p class="text-xs text-slate-400">${esc(message)}</p>` : ''}
         <div class="text-center">
           <div class="text-[11px] text-slate-400">FC actuelle</div>
-          <div class="font-mono font-black text-6xl text-polar-400 leading-none my-1">${l.done ? '--' : (l.current || (l.source !== 'stream' && wornPending(l) ? '?' : (l.source === 'stream' && streamData && streamData.prov ? '?' : '--')))}</div>
+          <div class="font-mono font-black text-6xl text-polar-400 leading-none my-1">${l.done ? '--' : (l.current || (l.source !== 'stream' && wornPending(l) ? '<span class="hr-wait">--</span>' : (l.source === 'stream' && streamData && streamData.prov ? '<span class="hr-wait">--</span>' : '--')))}</div>
           <div class="font-mono text-sm text-slate-300">${t}</div>
           ${rest ? `<div class="h-1.5 rounded-full bg-slate-800 overflow-hidden mt-2"><div class="h-full bg-polar-500" style="width:${pct}%"></div></div>` : ''}
         </div>
