@@ -871,11 +871,12 @@
         fcrEl.innerText = student.fcr + ' bpm';
 
         const t = student.thresholds;
-        z1El.innerText = `< ${t.Z1} bpm`;
-        z2El.innerText = `${t.Z1} - ${t.Z2} bpm`;
-        z3El.innerText = `${t.Z2} - ${t.Z3} bpm`;
-        z4El.innerText = `${t.Z3} - ${t.Z4} bpm`;
-        z5El.innerText = `> ${t.Z4} bpm`;
+        // Bornes incluses, identiques au calcul des zones (une FC égale à un seuil appartient à la zone supérieure)
+        z1El.innerText = `≤ ${t.Z1 - 1} bpm`;
+        z2El.innerText = `${t.Z1} - ${t.Z2 - 1} bpm`;
+        z3El.innerText = `${t.Z2} - ${t.Z3 - 1} bpm`;
+        z4El.innerText = `${t.Z3} - ${t.Z4 - 1} bpm`;
+        z5El.innerText = `≥ ${t.Z4} bpm`;
       } else {
         fcRestEl.innerText = '-- bpm';
         fcrEl.innerText = '-- bpm';
@@ -3327,7 +3328,7 @@
         r.max.textContent = s.fcMax || '--';
 
         if (t) {
-          const b = [`< ${t.Z1}`, `${t.Z1}-${t.Z2}`, `${t.Z2}-${t.Z3}`, `${t.Z3}-${t.Z4}`, `> ${t.Z4}`];
+          const b = [`≤ ${t.Z1 - 1}`, `${t.Z1}-${t.Z2 - 1}`, `${t.Z2}-${t.Z3 - 1}`, `${t.Z3}-${t.Z4 - 1}`, `≥ ${t.Z4}`];   // bornes incluses
           b.forEach((txt, i) => { r['z' + i].textContent = txt; });
         } else {
           for (let i = 0; i < 5; i++) r['z' + i].textContent = blank;

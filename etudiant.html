@@ -803,7 +803,7 @@
     // Zones d'intensité personnelles (méthode de la FC de réserve) : affichées seulement si la FC min est connue
     function profileZonesHtml(age, rest, fcMax) {
       const t = rest ? thresholds(age, rest, fcMax).t : null;
-      const ranges = t ? [`< ${t.Z1}`, `${t.Z1} – ${t.Z2}`, `${t.Z2} – ${t.Z3}`, `${t.Z3} – ${t.Z4}`, `> ${t.Z4}`] : null;
+      const ranges = t ? [`≤ ${t.Z1 - 1}`, `${t.Z1} – ${t.Z2 - 1}`, `${t.Z2} – ${t.Z3 - 1}`, `${t.Z3} – ${t.Z4 - 1}`, `≥ ${t.Z4}`] : null;   // bornes incluses, identiques au calcul
       const cells = ZONES.map((z, k) => `
         <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-2 text-center" style="border-top:3px solid ${z.color}">
           <div class="text-[10px] font-semibold leading-tight" style="color:${z.color}">Z${k + 1}<br>${z.label}</div>
