@@ -1,6 +1,9 @@
 {
   "name": "STAPS REIMS POLAR MONITOR",
   "short_name": "Polar Monitor",
+  "start_url": "./POLARSTAPS_v20_installable.html",
+  "id": "./POLARSTAPS_v20_installable.html",
+  "scope": "./",
   "description": "Moniteur fréquence cardiaque multi-capteurs Polar : suivi en direct et analyse des zones d'intensité",
   "lang": "fr",
   "display": "standalone",
