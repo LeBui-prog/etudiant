@@ -1,6 +1,6 @@
 {
-  "name": "STAPS REIMS POLAR MONITOR",
-  "short_name": "Polar Monitor",
+  "name": "STAPS REIMS POLAR",
+  "short_name": "STAPS Polar",
   "start_url": "./POLARSTAPS_v20_installable.html",
   "id": "./POLARSTAPS_v20_installable.html",
   "scope": "./POLARSTAPS",
