@@ -525,7 +525,7 @@
         if (!device.gatt.connected) { await device.gatt.connect(); own.connectedHere = true; }
         const ch = await (await device.gatt.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
         own.device = device; own.ch = ch;
-        own.onValue = e => { if (own) { const raw = parseHr(e.target.value); if (raw != null) { (own.recentHr = own.recentHr || []).push({ t: Date.now(), hr: raw }); if (own.recentHr.length > 40) own.recentHr.shift(); } own.current = (isWorn(own) === false || wornPending(own)) ? null : raw; own.provHr = wornPending(own) ? raw : null; own.lastAt = Date.now(); } };
+        own.onValue = e => { if (own) { const raw = parseHr(e.target.value); if (raw != null) { (own.recentHr = own.recentHr || []).push({ t: Date.now(), hr: raw }); if (own.recentHr.length > 40) own.recentHr.shift(); } own.current = (isWorn(own) === false || wornPending(own)) ? null : raw; if (own.current != null) own.gotHr = true; own.provHr = wornPending(own) ? raw : null; own.lastAt = Date.now(); } };
         ch.addEventListener('characteristicvaluechanged', own.onValue);
         await ch.startNotifications();
         startPpiStream(device.gatt, own);   // contact avec la peau (le signal FC du Verity Sense ne l'indique pas)
@@ -617,7 +617,7 @@
       if (own) {
         source = 'Mon capteur';
         hr = own.current; var prov = false;
-        if (hr == null && wornPending(own)) prov = true;   // recherche de la FC : « ? » seul, rien n'est enregistré
+        if (hr == null && own.ch && isWorn(own) !== false && (wornPending(own) || !own.gotHr)) prov = true;   // attente de la 1re FC : « -- » clignotant   // recherche de la FC : « ? » seul, rien n'est enregistré
         elapsed = own.running ? own.hr.length : 0;
         z = own.z;
         series = own.hr.map(v => v);
@@ -886,7 +886,7 @@
         const svc = await device.gatt.getPrimaryService('heart_rate');
         const ch = await svc.getCharacteristic('heart_rate_measurement');
         liveHr.device = device; liveHr.ch = ch;
-        liveHr.onValue = e => { if (liveHr) { const raw = parseHr(e.target.value); if (raw != null) { (liveHr.recentHr = liveHr.recentHr || []).push({ t: Date.now(), hr: raw }); if (liveHr.recentHr.length > 40) liveHr.recentHr.shift(); } liveHr.current = (isWorn(liveHr) === false || wornPending(liveHr)) ? null : raw; liveHr.lastAt = Date.now(); } };
+        liveHr.onValue = e => { if (liveHr) { const raw = parseHr(e.target.value); if (raw != null) { (liveHr.recentHr = liveHr.recentHr || []).push({ t: Date.now(), hr: raw }); if (liveHr.recentHr.length > 40) liveHr.recentHr.shift(); } liveHr.current = (isWorn(liveHr) === false || wornPending(liveHr)) ? null : raw; if (liveHr.current != null) liveHr.gotHr = true; liveHr.lastAt = Date.now(); } };
         ch.addEventListener('characteristicvaluechanged', liveHr.onValue);
         await ch.startNotifications();
         startPpiStream(device.gatt, liveHr);
@@ -963,7 +963,7 @@
         ${message ? `<p class="text-xs text-slate-400">${esc(message)}</p>` : ''}
         <div class="text-center">
           <div class="text-[11px] text-slate-400">FC actuelle</div>
-          <div class="font-mono font-black text-6xl text-polar-400 leading-none my-1">${l.done ? '--' : (l.current || (l.source !== 'stream' && wornPending(l) ? '<span class="hr-wait">--</span>' : (l.source === 'stream' && streamData && streamData.prov ? '<span class="hr-wait">--</span>' : '--')))}</div>
+          <div class="font-mono font-black text-6xl text-polar-400 leading-none my-1">${l.done ? '--' : (l.current || (l.source !== 'stream' && l.ch && isWorn(l) !== false && (wornPending(l) || !l.gotHr) ? '<span class="hr-wait">--</span>' : (l.source === 'stream' && streamData && streamData.prov ? '<span class="hr-wait">--</span>' : '--')))}</div>
           <div class="font-mono text-sm text-slate-300">${t}</div>
           ${rest ? `<div class="h-1.5 rounded-full bg-slate-800 overflow-hidden mt-2"><div class="h-full bg-polar-500" style="width:${pct}%"></div></div>` : ''}
         </div>

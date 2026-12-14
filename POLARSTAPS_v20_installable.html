@@ -940,7 +940,7 @@
 
           <div class="flex items-center space-x-3 shrink-0">
             <div class="text-right font-mono">
-              <span id="card_hr_${student.id}" class="text-sm font-bold text-polar-400 ${student.hrProvisional ? 'hr-wait' : ''}">${student.currentHr || '--'}</span>
+              <span id="card_hr_${student.id}" class="text-sm font-bold text-polar-400 ${hrWaiting(student) ? 'hr-wait' : ''}">${student.currentHr || '--'}</span>
               <span class="text-[9px] text-slate-400 block">BPM</span>
             </div>
             <button onclick="event.stopPropagation(); openEditStudentModal('${student.id}')" class="text-slate-400 hover:text-slate-200 p-1" title="Modifier le profil">
@@ -1111,7 +1111,7 @@
 
       badge.innerText = `n° ${student.studentNumber}`;
       const hrBox = document.getElementById('activeStudentCurrentHr');
-      if (hrBox) { hrBox.innerText = (student.hasRealHr && student.currentHr) ? student.currentHr : '--'; hrBox.classList.toggle('hr-wait', !!student.hrProvisional); }
+      if (hrBox) { hrBox.innerText = (student.hasRealHr && student.currentHr) ? student.currentHr : '--'; hrBox.classList.toggle('hr-wait', hrWaiting(student)); }
       title.innerText = student.name;
 
       const labels = student.history.map(h => {
@@ -1332,11 +1332,19 @@
       student.hrProvisional = false;
     }
 
+    // Attente de la FC : capteur connecté, en cours de détection (valeurs vides du début ou vérification du port),
+    // et pas déclaré « non porté ». Affichage : « -- » clignotant.
+    function hrWaiting(st) {
+      if (!st || st.imported || !st.characteristic || st.excluded) return false;
+      if (isWorn(st) === false) return false;
+      return !!st.hrProvisional || !st.hasRealHr;
+    }
+
     function showNoHr(student, mark) {
       if (!mark) { purgeProvisional(student); student.hrProvisional = false; }
       student.currentHr = null;
       const txt = '--';
-      const wait = !!mark;   // recherche de la FC (vérification du port) : « -- » clignotant
+      const wait = !!mark || hrWaiting(student);   // recherche de la FC : « -- » clignotant
       const activeCardHr = document.getElementById('activeStudentCurrentHr');
       if (student.id === state.activeStudentId && activeCardHr) { activeCardHr.innerText = txt; activeCardHr.classList.toggle('hr-wait', wait); }
       const cardHrEl = document.getElementById(`card_hr_${student.id}`);
@@ -1454,6 +1462,8 @@
           state.students.push(student);
         } else {
           student.characteristic = characteristic;
+          student.hasRealHr = false;   // reconnexion : « -- » clignotant jusqu'à la nouvelle FC
+          student.currentHr = null;
         }
 
         if (!state.activeStudentId) state.activeStudentId = student.id;
@@ -3310,8 +3320,8 @@
         const blank = measuring ? '…' : '--';
 
         r.title.textContent = s.name;
-        r.hr.textContent = s.hrProvisional ? '--' : ((hasHr && s.currentHr) ? s.currentHr : '--');
-        r.hr.classList.toggle('hr-wait', !!s.hrProvisional);
+        r.hr.textContent = (hasHr && s.currentHr && !s.hrProvisional) ? s.currentHr : '--';
+        r.hr.classList.toggle('hr-wait', hrWaiting(s));
         r.rest.textContent = t ? s.fcRest : blank;
         r.fcr.textContent = t ? s.fcr : blank;
         r.max.textContent = s.fcMax || '--';
@@ -3408,7 +3418,7 @@
         const data = {
           num: Number(s.studentNumber),
           hr: s.hasRealHr && s.currentHr ? s.currentHr : 0,
-          prov: !!s.hrProvisional,
+          prov: hrWaiting(s),
           t: Date.now(),
           phase: state.sessionPhase,
           elapsed: state.sessionSeconds,
@@ -3458,14 +3468,14 @@
       document.getElementById('userRail').style.top = (header ? header.offsetHeight : 0) + 'px';
       const live = {};
       state.students.concat(state.liveBackup || []).forEach(s => { if (!s.imported && s.characteristic) live[s.studentNumber] = s; });
-      const sig = railNumbers().map(n => `${n}:${live[n] ? (live[n].hrProvisional ? 'w' : (live[n].hasRealHr ? live[n].currentHr : 'c')) : '-'}:${dbState.profiles[n] ? 1 : 0}`).join('|');
+      const sig = railNumbers().map(n => `${n}:${live[n] ? (hrWaiting(live[n]) ? 'w' : (live[n].hasRealHr ? live[n].currentHr : 'c')) : '-'}:${dbState.profiles[n] ? 1 : 0}`).join('|');
       if (rail.dataset.sig === sig) return;
       rail.dataset.sig = sig;
       rail.innerHTML = railNumbers().map(n => {
         const s = live[n];
         const p = dbState.profiles[n];
         const on = !!s;
-        const wait = !!(s && s.hrProvisional);
+        const wait = hrWaiting(s);
         const hr = wait ? '--' : (s && s.hasRealHr && s.currentHr ? s.currentHr : '');
         const title = `Utilisateur n°${n}` + (on ? ' · capteur appairé' : ' · non appairé') + (p ? '' : ' · pas de QR');
         return `<button onclick="openUserSpace(${n})" title="${title}"
