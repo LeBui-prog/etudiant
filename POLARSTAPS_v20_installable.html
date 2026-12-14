@@ -1147,13 +1147,19 @@
     const PPI_STALE_MS = 15000;     // plus aucun intervalle depuis 15 s alors que le PPI fonctionnait : capteur considéré comme non porté
 
     async function startPpiStream(server, student) {
+      const prev = student.skinChars;   // réappairage : écoutes de la connexion précédente retirées (sinon chaque pulsation compterait double)
+      if (prev) {
+        try { prev.cp.removeEventListener('characteristicvaluechanged', prev.onCp); } catch (e) {}
+        try { prev.data.removeEventListener('characteristicvaluechanged', prev.onData); } catch (e) {}
+        student.skinChars = null;
+      }
       student.skin = { state: 'démarrage', supported: null, contact: null, at: 0, started: false, error: '', requestedAt: 0 };
       try {
         const svc = await server.getPrimaryService(PMD_SERVICE);
         const cp = await svc.getCharacteristic(PMD_CONTROL);
         const data = await svc.getCharacteristic(PMD_DATA);
         await cp.startNotifications();
-        cp.addEventListener('characteristicvaluechanged', e => {
+        const onCp = e => {
           const v = e.target.value;
           if (v.byteLength >= 4 && v.getUint8(0) === 0xF0 && v.getUint8(1) === 0x02) {
             const err = v.getUint8(3);
@@ -1161,12 +1167,14 @@
             if (!student.skin.started) student.skin.state = ok ? 'en attente des premiers intervalles (≈ 20 s)' : `refusé par le capteur (code ${err})`;
             if (!ok) student.skin.error = `code ${err}`;
           }
-        });
+        };
+        cp.addEventListener('characteristicvaluechanged', onCp);
         await data.startNotifications();
-        data.addEventListener('characteristicvaluechanged', e => handlePpiFrame(student, e.target.value));
+        const onData = e => handlePpiFrame(student, e.target.value);
+        data.addEventListener('characteristicvaluechanged', onData);
         await cp.writeValue(new Uint8Array([0x02, 0x03]));   // démarrer la mesure PPI
         student.skin.requestedAt = Date.now();
-        student.skinChars = { cp, data };
+        student.skinChars = { cp, data, onCp, onData };
       } catch (e) {
         student.skin.state = 'indisponible';
         student.skin.error = e && e.message || 'erreur';
@@ -1503,10 +1511,22 @@
           };
           state.students.push(student);
         } else {
+          // Réappairage d'un capteur déjà connu : l'écoute de la connexion précédente est retirée (sinon chaque mesure arriverait en double)
+          if (student.characteristic && student.onHrValue) {
+            try { student.characteristic.removeEventListener('characteristicvaluechanged', student.onHrValue); } catch (e) {}
+          }
           student.characteristic = characteristic;
           student.hasRealHr = false;   // reconnexion : « -- » clignotant jusqu'à la nouvelle FC
           student.currentHr = null;
+          student.hrProvisional = false;
+          student.recentHr = [];
+          student.excluded = false;
+          delete rawFrames[student.id];
+          // Hors session : nouveau signal, les FC précédentes ne sont pas mélangées au nouveau signal.
+          // Pendant une session (ou session terminée, bilan pas forcément sauvegardé) : les données sont gardées.
+          if (state.sessionPhase === 'INACTIVE') student.history = [];
         }
+        student.pairedAt = Date.now();   // identifiant d'appairage (transmis à l'espace utilisateur)
 
         if (!state.activeStudentId) state.activeStudentId = student.id;
 
@@ -1517,9 +1537,8 @@
         // LANCER LA PRÉ-SESSION AUTOMATIQUE EN ARRIÈRE-PLAN
         startAutoPreSessionSilent(student.id);
 
-        characteristic.addEventListener('characteristicvaluechanged', (event) => {
-          handleHeartRateValue(student.id, event.target.value);
-        });
+        student.onHrValue = (event) => handleHeartRateValue(student.id, event.target.value);
+        characteristic.addEventListener('characteristicvaluechanged', student.onHrValue);
 
         // Canal PPI Polar : indique le contact avec la peau (le signal FC standard ne le fait pas sur Verity Sense)
         startPpiStream(server, student);
@@ -3461,6 +3480,7 @@
           num: Number(s.studentNumber),
           hr: s.hasRealHr && s.currentHr ? s.currentHr : 0,
           prov: hrWaiting(s),
+          pair: s.pairedAt || 0,
           t: Date.now(),
           phase: state.sessionPhase,
           elapsed: state.sessionSeconds,

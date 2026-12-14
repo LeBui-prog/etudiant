@@ -511,6 +511,15 @@
         streamRef = rtdb.ref('live/' + code);
         streamRef.on('value', snap => {
           const d = snap.val();
+          // Nouveau signal : la courbe repart de zéro (pas de mélange avec les FC précédentes)
+          if (d && streamData) {
+            const outOfSession = d.phase !== 'MAIN_SESSION';
+            const repaired = d.pair !== streamData.pair && outOfSession;                        // capteur réappairé hors session
+            const resumed = outOfSession && d.t - streamData.t > STREAM_STALE_MS;               // diffusion reprise après une coupure
+            const started = d.phase === 'MAIN_SESSION' && streamData.phase !== 'MAIN_SESSION';  // début de session
+            const waiting = d.phase === 'INACTIVE' && streamData.phase === 'FINISHED';          // nouvelle session préparée
+            if (repaired || resumed || started || waiting) streamSeries = [];
+          }
           if (d && d.hr > 0 && (!streamData || d.t !== streamData.t)) {
             streamSeries.push({ t: d.t, hr: d.hr });
             if (streamSeries.length > 3600) streamSeries.shift();
