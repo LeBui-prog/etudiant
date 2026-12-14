@@ -394,7 +394,9 @@
           for (let i = 10; i + 5 < v.byteLength; i += 6) {
             const flags = v.getUint8(i + 5);
             holder.skin.supported = !!(flags & 0x04);
+            const hadContact = holder.skin.contact === true && Date.now() - (holder.skin.at || 0) < 5000;
             holder.skin.contact = !!(flags & 0x02);
+            if (holder.skin.contact && !hadContact) holder.skin.contactBackAt = Date.now();   // contact retrouvé (ou 1er contact)
             holder.skin.at = Date.now();
             holder.skin.started = true;
             const ppi = v.getUint16(i + 1, true), ppErr = v.getUint16(i + 3, true), frameHr = v.getUint8(i);
@@ -449,6 +451,15 @@
       const relErr = rel.length % 2 ? rel[mid] : (rel[mid - 1] + rel[mid]) / 2;
       const jumpRatio = jumps / (log.length - 1);
       return { n: log.length, jumpRatio, relErr, erratic: jumpRatio >= ERRATIC_JUMP_RATIO && relErr >= ERRATIC_REL_ERR };
+    }
+
+
+    // Capteur remis sur la peau : le contact revient (lumière verte du capteur) mais le port n'est pas encore confirmé.
+    // Pendant 30 s au plus, la FC est « en recherche » (« -- » clignotant) au lieu de « non porté ».
+    const REACQUIRE_MS = 30000;
+    function reacquiring(holder) {
+      const k = holder && holder.skin;
+      return !!(k && k.contactBackAt && Date.now() - k.contactBackAt < REACQUIRE_MS && k.contact);
     }
 
     // true / false / null (indéterminé, ex. les ~20 premières secondes)
@@ -645,7 +656,7 @@
       if (own) {
         source = 'Mon capteur';
         hr = own.current; var prov = false;
-        if (hr == null && own.ch && isWorn(own) !== false && (wornPending(own) || !own.gotHr)) prov = true;   // attente de la 1re FC : « -- » clignotant   // recherche de la FC : « ? » seul, rien n'est enregistré
+        if (hr == null && own.ch && (reacquiring(own) || (isWorn(own) !== false && (wornPending(own) || !own.gotHr)))) prov = true;   // attente de la 1re FC : « -- » clignotant   // recherche de la FC : « ? » seul, rien n'est enregistré
         elapsed = own.running ? own.hr.length : 0;
         z = own.z;
         series = own.hr.map(v => v);
@@ -991,7 +1002,7 @@
         ${message ? `<p class="text-xs text-slate-400">${esc(message)}</p>` : ''}
         <div class="text-center">
           <div class="text-[11px] text-slate-400">FC actuelle</div>
-          <div class="font-mono font-black text-6xl text-polar-400 leading-none my-1">${l.done ? '--' : (l.current || (l.source !== 'stream' && l.ch && isWorn(l) !== false && (wornPending(l) || !l.gotHr) ? '<span class="hr-wait">--</span>' : (l.source === 'stream' && streamData && streamData.prov ? '<span class="hr-wait">--</span>' : '--')))}</div>
+          <div class="font-mono font-black text-6xl text-polar-400 leading-none my-1">${l.done ? '--' : (l.current || (l.source !== 'stream' && l.ch && (reacquiring(l) || (isWorn(l) !== false && (wornPending(l) || !l.gotHr))) ? '<span class="hr-wait">--</span>' : (l.source === 'stream' && streamData && streamData.prov ? '<span class="hr-wait">--</span>' : '--')))}</div>
           <div class="font-mono text-sm text-slate-300">${t}</div>
           ${rest ? `<div class="h-1.5 rounded-full bg-slate-800 overflow-hidden mt-2"><div class="h-full bg-polar-500" style="width:${pct}%"></div></div>` : ''}
         </div>

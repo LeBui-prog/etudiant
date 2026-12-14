@@ -1181,7 +1181,9 @@
       for (let i = 10; i + 5 < v.byteLength; i += 6) {
         const flags = v.getUint8(i + 5);
         student.skin.supported = !!(flags & 0x04);
+        const hadContact = student.skin.contact === true && Date.now() - (student.skin.at || 0) < 5000;
         student.skin.contact = !!(flags & 0x02);
+        if (student.skin.contact && !hadContact) student.skin.contactBackAt = Date.now();   // contact retrouvé (ou 1er contact)
         student.skin.lastPpi = v.getUint16(i + 1, true);
         student.skin.lastErr = v.getUint16(i + 3, true);      // erreur estimée de l'intervalle (ms)
         student.skin.lastBlocker = !!(flags & 0x01);          // mesure perturbée (mouvement, mauvais signal)
@@ -1356,9 +1358,18 @@
 
     // Attente de la FC : capteur connecté, en cours de détection (valeurs vides du début ou vérification du port),
     // et pas déclaré « non porté ». Affichage : « -- » clignotant.
+
+    // Capteur remis sur la peau : le contact revient (lumière verte du capteur) mais le port n'est pas encore confirmé.
+    // Pendant 30 s au plus, la FC est « en recherche » (« -- » clignotant) au lieu de « non porté ».
+    const REACQUIRE_MS = 30000;
+    function reacquiring(holder) {
+      const k = holder && holder.skin;
+      return !!(k && k.contactBackAt && Date.now() - k.contactBackAt < REACQUIRE_MS && k.contact);
+    }
+
     function hrWaiting(st) {
       if (!st || st.imported || !st.characteristic || st.excluded) return false;
-      if (isWorn(st) === false) return false;
+      if (isWorn(st) === false) return reacquiring(st);
       return !!st.hrProvisional || !st.hasRealHr;
     }
 
