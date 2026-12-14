@@ -1202,8 +1202,26 @@
             student.skin.goodRun = reliable ? (student.skin.goodRun || 0) + 1 : 0;   // pulsations fiables d'affilée
             (student.skin.relLog = student.skin.relLog || []).push(reliable); if (student.skin.relLog.length > 20) student.skin.relLog.shift();
             if (reliable) { (student.skin.hits = student.skin.hits || []).push(Date.now()); student.skin.lastGoodAt = Date.now(); if (student.skin.hits.length > 30) student.skin.hits.shift(); }
+        if (ppi >= 250 && ppi <= 2500) { (student.skin.ppiLog = student.skin.ppiLog || []).push({ ppi, err: ppErr }); if (student.skin.ppiLog.length > 10) student.skin.ppiLog.shift(); }
         student.skin.state = 'actif';
       }
+    }
+
+
+    // Qualité des pulsations (10 dernières) : un capteur posé qui signale à tort un contact envoie
+    // des intervalles qui sautent d'une pulsation à l'autre ET une erreur estimée très grande.
+    const ERRATIC_JUMP_RATIO = 0.5;   // au moins la moitié des intervalles changent de plus de 30 %
+    const ERRATIC_REL_ERR = 0.15;     // erreur estimée médiane ≥ 15 % de l'intervalle
+    function ppiQuality(k) {
+      const log = (k && k.ppiLog) || [];
+      if (log.length < 8) return null;
+      let jumps = 0;
+      for (let i = 1; i < log.length; i++) if (Math.abs(log[i].ppi - log[i - 1].ppi) / log[i - 1].ppi > 0.3) jumps++;
+      const rel = log.map(x => x.err / x.ppi).sort((a, b) => a - b);
+      const mid = Math.floor(rel.length / 2);
+      const relErr = rel.length % 2 ? rel[mid] : (rel[mid - 1] + rel[mid]) / 2;
+      const jumpRatio = jumps / (log.length - 1);
+      return { n: log.length, jumpRatio, relErr, erratic: jumpRatio >= ERRATIC_JUMP_RATIO && relErr >= ERRATIC_REL_ERR };
     }
 
     // Le capteur est-il porté ? true / false / null (on ne sait pas encore)
@@ -1219,6 +1237,8 @@
       if ((k.noContactRun || 0) >= 5) { k.confirmed = false; return false; }   // 5 pulsations d'affilée sans contact
       const errs = k.errLog || [];
       if (errs.length >= 5 && errs.filter(e => e === 0).length / errs.length >= 0.6) { k.confirmed = false; return false; }   // erreurs à 0 : signature d'un capteur posé
+      const q = ppiQuality(k);
+      if (q && q.erratic) { k.confirmed = false; return false; }   // pulsations incohérentes : capteur posé qui signale un contact
       // Porté : au moins 3 pulsations avec contact en 8 s (quelle que soit leur qualité)
       const hits8 = (k.hits || []).filter(t => now - t < 8000).length;
       if (hits8 >= 3) { k.confirmed = true; return true; }
@@ -1306,7 +1326,8 @@
           + `canal PPI : ${escHtml(k.state || 'non démarré')}${k.error ? ' (' + escHtml(k.error) + ')' : ''}`
           + (k.started ? `<br>contact peau géré : ${k.supported ? 'oui' : 'non'} · contact peau : ${k.contact ? 'oui' : 'non'} · dernier intervalle : ${k.lastPpi} ms, il y a ${Math.round((Date.now() - k.at) / 1000)} s`
             + `<br>erreur estimée : ${k.lastErr} ms · mesure perturbée : ${k.lastBlocker ? 'oui' : 'non'} · pulsations en 10 s : ${(k.hits || []).filter(t => Date.now() - t < 10000).length}`
-            + `<br>8 dernières (intervalle/erreur, B = perturbée, c = contact) : ${(k.log || []).join('  ')}` : '');
+            + `<br>8 dernières (intervalle/erreur, B = perturbée, c = contact) : ${(k.log || []).join('  ')}`
+            + (() => { const q = ppiQuality(k); return q ? `<br>qualité : intervalles irréguliers ${Math.round(q.jumpRatio * 100)} % (seuil ${ERRATIC_JUMP_RATIO * 100} %) · erreur relative médiane ${Math.round(q.relErr * 100)} % (seuil ${ERRATIC_REL_ERR * 100} %)${q.erratic ? ' → <b>incohérent</b>' : ''}` : ''; })() : '');
       }
     }, 1000);
 
@@ -1362,8 +1383,19 @@
       return !!(k && k.requestedAt && !k.error && isWorn(student) === null);
     }
 
+    // FC non physiologique (artefact : capteur qui glisse, mauvais contact) : nettement sous la FC min de l'utilisateur.
+    // Écartée comme une mesure sans contact. Désactivé pendant la mesure de la FC min (on y cherche justement la plus basse).
+    const LOW_HR_MARGIN = 12;   // bpm sous la FC min
+    function isImplausibleLowHr(st, hr) {
+      if (!st || hr == null || st.restPhase === 'measuring') return false;
+      const floor = st.fcRest > 0 ? st.fcRest - LOW_HR_MARGIN : 35;
+      return hr < floor;
+    }
+
     function handleHeartRateValue(studentId, value) {
-      const hrRead = readValidHr(value);
+      const hrRaw = readValidHr(value);
+      const owner = state.students.concat(state.liveBackup || []).find(x => x.id === studentId);
+      const hrRead = isImplausibleLowHr(owner, hrRaw) ? null : hrRaw;
       recordRawFrame(studentId, value);
       const holder = state.students.concat(state.liveBackup || []).find(x => x.id === studentId);
       if (holder && hrRead != null) { (holder.recentHr = holder.recentHr || []).push({ t: Date.now(), hr: hrRead }); if (holder.recentHr.length > 40) holder.recentHr.shift(); }

@@ -410,6 +410,7 @@
             holder.skin.goodRun = reliable ? (holder.skin.goodRun || 0) + 1 : 0;   // pulsations fiables d'affilée
             (holder.skin.relLog = holder.skin.relLog || []).push(reliable); if (holder.skin.relLog.length > 20) holder.skin.relLog.shift();
             if (reliable) { (holder.skin.hits = holder.skin.hits || []).push(Date.now()); holder.skin.lastGoodAt = Date.now(); if (holder.skin.hits.length > 30) holder.skin.hits.shift(); }
+            if (ppi >= 250 && ppi <= 2500) { (holder.skin.ppiLog = holder.skin.ppiLog || []).push({ ppi, err: ppErr }); if (holder.skin.ppiLog.length > 10) holder.skin.ppiLog.shift(); }
           }
         };
         data.addEventListener('characteristicvaluechanged', holder.skin.onData);
@@ -433,6 +434,23 @@
       return !!(k && k.requestedAt && isWorn(holder) === null);
     }
 
+
+    // Qualité des pulsations (10 dernières) : un capteur posé qui signale à tort un contact envoie
+    // des intervalles qui sautent d'une pulsation à l'autre ET une erreur estimée très grande.
+    const ERRATIC_JUMP_RATIO = 0.5;   // au moins la moitié des intervalles changent de plus de 30 %
+    const ERRATIC_REL_ERR = 0.15;     // erreur estimée médiane ≥ 15 % de l'intervalle
+    function ppiQuality(k) {
+      const log = (k && k.ppiLog) || [];
+      if (log.length < 8) return null;
+      let jumps = 0;
+      for (let i = 1; i < log.length; i++) if (Math.abs(log[i].ppi - log[i - 1].ppi) / log[i - 1].ppi > 0.3) jumps++;
+      const rel = log.map(x => x.err / x.ppi).sort((a, b) => a - b);
+      const mid = Math.floor(rel.length / 2);
+      const relErr = rel.length % 2 ? rel[mid] : (rel[mid - 1] + rel[mid]) / 2;
+      const jumpRatio = jumps / (log.length - 1);
+      return { n: log.length, jumpRatio, relErr, erratic: jumpRatio >= ERRATIC_JUMP_RATIO && relErr >= ERRATIC_REL_ERR };
+    }
+
     // true / false / null (indéterminé, ex. les ~20 premières secondes)
     function isWorn(holder) {
       const k = holder && holder.skin;
@@ -445,6 +463,8 @@
       if ((k.noContactRun || 0) >= 5) { k.confirmed = false; return false; }   // 5 pulsations d'affilée sans contact
       const errs = k.errLog || [];
       if (errs.length >= 5 && errs.filter(e => e === 0).length / errs.length >= 0.6) { k.confirmed = false; return false; }   // erreurs à 0 : signature d'un capteur posé
+      const q = ppiQuality(k);
+      if (q && q.erratic) { k.confirmed = false; return false; }   // pulsations incohérentes : capteur posé qui signale un contact
       // Porté : au moins 3 pulsations avec contact en 8 s (quelle que soit leur qualité)
       const hits8 = (k.hits || []).filter(t => now - t < 8000).length;
       if (hits8 >= 3) { k.confirmed = true; return true; }
@@ -512,6 +532,14 @@
       }
     }, 2000);
 
+    // FC non physiologique (artefact : capteur qui glisse, mauvais contact) : plus de 12 bpm sous ma FC min → écartée.
+    // Pas appliqué aux mesures de FC min / FC max du profil.
+    function plausibleHr(hr) {
+      if (hr == null) return null;
+      const floor = profile && profile.fcRest > 0 ? profile.fcRest - 12 : 35;
+      return hr < floor ? null : hr;
+    }
+
     // --- séance avec mon propre capteur ---
     async function connectOwnSensor() {
       if (own) return;
@@ -525,7 +553,7 @@
         if (!device.gatt.connected) { await device.gatt.connect(); own.connectedHere = true; }
         const ch = await (await device.gatt.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
         own.device = device; own.ch = ch;
-        own.onValue = e => { if (own) { const raw = parseHr(e.target.value); if (raw != null) { (own.recentHr = own.recentHr || []).push({ t: Date.now(), hr: raw }); if (own.recentHr.length > 40) own.recentHr.shift(); } own.current = (isWorn(own) === false || wornPending(own)) ? null : raw; if (own.current != null) own.gotHr = true; own.provHr = wornPending(own) ? raw : null; own.lastAt = Date.now(); } };
+        own.onValue = e => { if (own) { const raw = plausibleHr(parseHr(e.target.value)); if (raw != null) { (own.recentHr = own.recentHr || []).push({ t: Date.now(), hr: raw }); if (own.recentHr.length > 40) own.recentHr.shift(); } own.current = (isWorn(own) === false || wornPending(own)) ? null : raw; if (own.current != null) own.gotHr = true; own.provHr = wornPending(own) ? raw : null; own.lastAt = Date.now(); } };
         ch.addEventListener('characteristicvaluechanged', own.onValue);
         await ch.startNotifications();
         startPpiStream(device.gatt, own);   // contact avec la peau (le signal FC du Verity Sense ne l'indique pas)
