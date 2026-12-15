@@ -1271,12 +1271,27 @@
     // ===== Mon suivi : calendrier jour par jour (de la 1re à la dernière session) =====
     let currentView = 'sessions', selectedDay = null;
     // Couleurs propres au calendrier (distinctes des zones d'intensité) : gris, blanc, rose, violet
+    // Médailles du jour (recommandations : 30 min pour un adulte, 60 min avant 18 ans)
+    //  or : volume d'AP ET APMV atteignent la recommandation
+    //  argent : volume atteint grâce au cumul faible + APMV, avec de l'APMV mais en quantité insuffisante
+    //  bronze : volume atteint, sans APMV
+    //  chocolat : de l'AP, mais ni le volume ni l'APMV n'atteignent la recommandation
+    //  pas de médaille : aucune AP
     const DAY_STATUS = {
-      none:    { bg: '#475569', border: '#64748b', text: '#e2e8f0', accent: '#94a3b8', label: 'Aucune activité physique enregistrée' },
-      light:   { bg: '#f8fafc', border: '#f8fafc', text: '#0f172a', accent: '#f8fafc', label: 'Activité de faible intensité uniquement' },
-      partial: { bg: '#f9a8d4', border: '#f9a8d4', text: '#500724', accent: '#f9a8d4', label: 'APMV présente, recommandations non atteintes' },
-      met:     { bg: '#7c3aed', border: '#c4b5fd', text: '#ffffff', accent: '#a78bfa', label: 'Recommandations atteintes ✓' }
+      gold:   { fill: '#facc15', stroke: '#a16207', accent: '#facc15', name: "Médaille d'or", label: "Médaille d'or : recommandations atteintes en volume et en intensité (APMV)" },
+      silver: { fill: '#d1d5db', stroke: '#6b7280', accent: '#e5e7eb', name: "Médaille d'argent", label: "Médaille d'argent : volume atteint grâce à l'AP faible + APMV, APMV insuffisante" },
+      bronze: { fill: '#cd7f32', stroke: '#7c4a1e', accent: '#e09a5a', name: 'Médaille de bronze', label: "Médaille de bronze : volume atteint, sans APMV" },
+      choc:   { fill: '#7b4a2a', stroke: '#3f2414', accent: '#b07a52', name: 'Médaille en chocolat', label: "Médaille en chocolat : activité physique présente, recommandations non atteintes" },
+      none:   { fill: '', stroke: '', accent: '#94a3b8', name: 'Pas de médaille', label: "Pas de médaille : aucune activité physique enregistrée" }
     };
+    function medalSvg(kind, px) {
+      const m = DAY_STATUS[kind];
+      if (!m || !m.fill) return '';
+      return `<svg width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true" style="display:inline-block;vertical-align:middle">
+        <path d="M6.5 1h4.5l2.2 7H8.7z" fill="#ef4444"/><path d="M13 1h4.5l-2.2 7h-4.5z" fill="#3b82f6"/>
+        <circle cx="12" cy="15.5" r="7.5" fill="${m.fill}" stroke="${m.stroke}" stroke-width="1.5"/>
+        <circle cx="12" cy="15.5" r="4.6" fill="none" stroke="${m.stroke}" stroke-width="1" opacity=".75"/></svg>`;
+    }
 
     function dayKey(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
     function minTxt(sec) { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; }
@@ -1307,7 +1322,10 @@
         x.apmv = x.moderate + x.vigorous;
         x.totalAp = x.light + x.apmv;
         x.target = (x.age > 0 && x.age < 18 ? 60 : 30) * 60;
-        x.status = x.apmv >= x.target ? 'met' : (x.apmv > 0 ? 'partial' : (x.light > 0 ? 'light' : 'none'));
+        x.status = x.totalAp <= 0 ? 'none'
+          : x.apmv >= x.target ? 'gold'
+          : x.totalAp >= x.target ? (x.apmv > 0 ? 'silver' : 'bronze')
+          : 'choc';
       });
       return days;
     }
@@ -1342,7 +1360,7 @@
         const k = dayKey(d);
         all.push({ key: k, date: new Date(d), data: days[k] || null, status: days[k] ? days[k].status : 'none' });
       }
-      const count = { none: 0, light: 0, partial: 0, met: 0 };
+      const count = { gold: 0, silver: 0, bronze: 0, choc: 0, none: 0 };
       all.forEach(x => count[x.status]++);
       const totalApmv = Object.values(days).reduce((a, x) => a + x.apmv, 0);
 
@@ -1361,11 +1379,13 @@
           const sel = selectedDay === x.key ? 'ring-2 ring-white' : '';
           const apmv = x.data ? Math.round(x.data.apmv / 60) : 0;
           const totalAp = x.data ? Math.round(x.data.totalAp / 60) : 0;   // volume total d'AP (toutes intensités sauf sédentaire)
-          const ok = x.status === 'met';
+          const has = x.status !== 'none';
+          // Présentation C : case teintée de la couleur de la médaille, médaille en coin
           return `<button onclick="selectDay('${x.key}')" title="${esc(st.label)}"
-              class="relative aspect-square rounded-lg flex flex-col items-center justify-center ${sel}" style="background:${st.bg};border:1px solid ${st.border};color:${st.text}">
-              ${ok ? '<span class="absolute top-0.5 right-1 text-[10px] font-black leading-none">✓</span>' : ''}
-              <span class="text-[11px] font-bold leading-none">${x.date.getDate()}</span>
+              class="relative aspect-square rounded-lg flex flex-col items-center justify-center ${sel} ${has ? 'text-slate-50' : 'text-slate-500'}"
+              style="background:${has ? `linear-gradient(160deg, ${st.fill}55, ${st.fill}18)` : 'rgba(15,23,42,.7)'};border:1.5px solid ${has ? st.fill : '#1e293b'}">
+              ${has ? `<span class="absolute leading-none" style="top:1px;right:1px">${medalSvg(x.status, 11)}</span>` : ''}
+              <span class="text-[13px] font-bold leading-none mt-1">${x.date.getDate()}</span>
               <span class="text-[9px] leading-none mt-0.5 whitespace-nowrap" style="opacity:.85">${x.data ? `${totalAp}'/${apmv}'` : ''}</span>
             </button>`;
         }).join('');
@@ -1375,16 +1395,17 @@
       }).join('');
 
       const legend = Object.entries(DAY_STATUS).map(([k, v]) =>
-        `<div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded" style="background:${v.bg};border:1px solid ${v.border}"></span><span>${v.label} <b class="text-slate-200">(${count[k]})</b></span></div>`).join('');
+        `<div class="flex items-center gap-1.5"><span class="w-4 h-4 inline-flex items-center justify-center shrink-0">${k === 'none' ? '<span class="w-3 h-3 rounded-full border border-slate-600"></span>' : medalSvg(k, 16)}</span><span>${v.label} <b class="text-slate-200">(${count[k]})</b></span></div>`).join('');
+      const tally = ['gold', 'silver', 'bronze', 'choc'].map(k => `<span class="inline-flex items-center gap-0.5">${medalSvg(k, 14)}<b>${count[k]}</b></span>`).join(' ');
 
       el.innerHTML = `
         <div class="flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-slate-300">
           <span>Du <b>${first.toLocaleDateString('fr-FR')}</b> au <b>${last.toLocaleDateString('fr-FR')}</b> · ${all.length} jour(s)</span>
           <span>${sessions.length} session(s) · APMV cumulée ${minTxt(totalApmv)}</span>
-          <span>Objectif atteint ${count.met} jour(s) sur ${all.length}</span>
+          <span class="inline-flex items-center gap-2">Mes médailles : ${tally}</span>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[10px] text-slate-400">${legend}</div>
-        <p class="text-[10px] text-slate-500">✓ = recommandations atteintes. Sous la date : volume total d'activité physique du jour (toutes intensités sauf sédentaire) / dont APMV (activité physique modérée à vigoureuse), en minutes. Touchez un jour pour son récapitulatif.</p>
+        <p class="text-[10px] text-slate-500">Recommandations : ${(sessions[0] && sessions[0].age > 0 && sessions[0].age < 18) ? 60 : 30} min par jour, en volume d'activité physique et en APMV. Sous la date : volume total d'activité physique du jour (toutes intensités sauf sédentaire) / dont APMV (activité physique modérée à vigoureuse), en minutes. Touchez un jour pour son récapitulatif.</p>
         <div class="space-y-4">${monthsHtml}</div>
         <div id="dayDetail"></div>`;
       renderDayDetail(days);
@@ -1405,7 +1426,7 @@
         return;
       }
       const st = DAY_STATUS[x.status];
-      const pct = Math.min(100, Math.round(x.apmv / x.target * 100));
+      const pctOf = sec => Math.min(100, Math.round(sec / x.target * 100));
       const cell = (label, sec, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
           <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${minTxt(sec)}</div></div>`;
       const links = x.sessions.map(i => {
@@ -1417,7 +1438,7 @@
         <div class="mt-2 p-3 rounded-xl border border-slate-800 bg-slate-900/60 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="font-semibold text-sm capitalize">${title}</div>
-            <div class="text-[11px] font-semibold" style="color:${st.accent}">${st.label}</div>
+            <div class="text-[11px] font-semibold inline-flex items-center gap-1.5" style="color:${st.accent}">${medalSvg(x.status, 22)}<span>${st.label}</span></div>
           </div>
           <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
             ${cell("Durée totale d'AP", x.totalAp, '#e2e8f0')}
@@ -1427,9 +1448,15 @@
             <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
               <div class="text-[10px] text-slate-400">Sessions</div><div class="font-mono font-bold text-sm">${x.sessions.length}</div></div>
           </div>
-          <div>
-            <div class="flex justify-between text-[11px] text-slate-400"><span>APMV : ${minTxt(x.apmv)} sur ${x.target / 60} min recommandées</span><span>${pct}%</span></div>
-            <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-1"><div class="h-full" style="width:${pct}%;background:${st.accent}"></div></div>
+          <div class="space-y-2">
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400"><span>Volume d'AP : ${minTxt(x.totalAp)} sur ${x.target / 60} min recommandées</span><span>${Math.round(x.totalAp / x.target * 100)}%</span></div>
+              <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-1"><div class="h-full" style="width:${pctOf(x.totalAp)}%;background:#e2e8f0"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400"><span>APMV : ${minTxt(x.apmv)} sur ${x.target / 60} min recommandées</span><span>${Math.round(x.apmv / x.target * 100)}%</span></div>
+              <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-1"><div class="h-full" style="width:${pctOf(x.apmv)}%;background:${ZONES[2].color}"></div></div>
+            </div>
           </div>
           <div class="flex flex-wrap gap-1.5">${links}</div>
         </div>`;
@@ -1615,6 +1642,15 @@
     function setBusy(b) { busy = b; ['readBtn', 'saveBtn'].forEach(id => { document.getElementById(id).disabled = b; }); }
     function sensorIdFromName(n) { const m = (n || '').toUpperCase().replace(/O/g, '0').match(/([0-9A-F]{8})/); return m ? m[1] : ''; }
 
+    // Message éphémère en bas de l'écran
+    function studentToast(msg) {
+      const t = document.createElement('div');
+      t.className = 'fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] px-4 py-3 rounded-xl border border-emerald-500/40 bg-emerald-950 text-emerald-100 text-xs font-semibold shadow-xl max-w-[92vw] text-center';
+      t.textContent = msg;
+      document.body.appendChild(t);
+      setTimeout(() => t.remove(), 4500);
+    }
+
     function openImport() {
       document.getElementById('importModal').classList.remove('hidden');
       const ok = !!navigator.bluetooth;
@@ -1691,7 +1727,7 @@
       if (missing.length) { importStatus(`Précisez l'opportunité et l'activité de chaque séance cochée (${missing.length} à compléter).`); return; }
       const doDelete = document.getElementById('deleteChk').checked;
       setBusy(true);
-      let saved = 0, deleted = 0, already = 0;
+      let saved = 0, deleted = 0, already = 0, failed = 0, lastId = null;
       try {
         for (const i of idx) {
           const s = c.sessions[i];
@@ -1723,6 +1759,7 @@
                 source: 'capteur-etudiant', savedAt: Date.now(), by: 'etudiant'
               });
               saved++;
+              if (!lastId || t0ms > +lastId.slice(1)) lastId = `s${t0ms}`;   // séance la plus récente importée
             }
             if (doDelete) {   // la séance est dans la base : on peut l'effacer du capteur
               importStatus(`Effacement de la séance ${i + 1} sur le capteur…`);
@@ -1730,6 +1767,7 @@
               deleted++;
             }
           } catch (e) {
+            failed++;
             sensorLog(`ERREUR ${s.dir} : ${e.message}`);
             importStatus(`Séance ${i + 1} : ${e.message}`);
           }
@@ -1739,7 +1777,20 @@
         setBusy(false);
         renderImportList();
       }
-      importStatus(`${saved} séance(s) enregistrée(s)${already ? `, ${already} déjà présente(s)` : ''}${doDelete ? `, ${deleted} effacée(s) du capteur` : ''}.`);
+      const summary = `${saved} séance(s) enregistrée(s)${already ? `, ${already} déjà présente(s)` : ''}${doDelete ? `, ${deleted} effacée(s) du capteur` : ''}.`;
+      importStatus(summary);
+      // Import réussi : la fenêtre se ferme et la séance importée s'affiche, pour que l'utilisateur voie le résultat.
+      // En cas d'erreur, la fenêtre reste ouverte avec le message.
+      if (!failed && (saved || already)) {
+        if (lastId) window.__openSessionId = lastId;
+        await closeImport();
+        setView('sessions');
+        await loadSessions();
+        studentToast(`✓ ${summary}`);
+        const b = document.getElementById('bilan');
+        if (b && !b.classList.contains('hidden')) b.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
       await loadSessions();
     }
 
