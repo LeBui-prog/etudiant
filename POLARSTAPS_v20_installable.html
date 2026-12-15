@@ -460,6 +460,10 @@
     </div>
   </div>
 
+  <div id="oppProfModal" class="fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div id="oppProfBody" class="glass-panel p-5 rounded-2xl max-w-lg w-full space-y-3 border border-slate-700 shadow-2xl"></div>
+  </div>
+
   <div id="qrModal" class="fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if(event.target===this)closeQrModal()">
     <div class="bg-white text-slate-900 p-6 rounded-2xl max-w-sm w-full text-center space-y-3 shadow-2xl">
       <div class="text-xs font-bold text-rose-700 tracking-wide">STAPS REIMS POLAR</div>
@@ -1779,47 +1783,83 @@
       return (Number.isFinite(age) && age > 0 && age < 18) ? 60 : 30;
     }
 
+    // Bilan : deux jauges verticales empilées (session : AP / sédentaire ; AP : APMV / faible intensité),
+    // informations à hauteur de chaque tranche, puis la jauge des recommandations journalières (APMV) en dessous.
+    const GAUGE_H = 176;   // hauteur des jauges (px)
+    function apGaugesHtml(z) {
+      const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
+      const sed = z.Z1 || 0, light = z.Z2 || 0, apmv = (z.Z3 || 0) + (z.Z4 || 0) + (z.Z5 || 0), ap = light + apmv, session = sed + ap;
+      const C = { ap: '#e2e8f0', sed: '#475569', apmv: ZONES[2].color, light: ZONES[1].color };
+      const pct = (sec, of) => of ? Math.round(sec / of * 100) : 0;
+      const gauge = (title, big, of, top, bottom, foot) => {
+        const H = GAUGE_H;
+        const hTop = of ? top.sec / of * H : 0, hBot = of ? bottom.sec / of * H : 0;
+        const gap = Math.max(top.h, bottom.h) / 2 + Math.min(top.h, bottom.h) / 2 + 6;
+        let yTop = (H - hBot - hTop) + hTop / 2, yBot = H - hBot / 2;
+        if (!of) { yTop = H * 0.25; yBot = H * 0.75; }
+        yTop = Math.max(top.h / 2, yTop); yBot = Math.min(H - bottom.h / 2, yBot);
+        if (yBot - yTop < gap) { const mid = (yTop + yBot) / 2; yTop = mid - gap / 2; yBot = mid + gap / 2; }
+        if (yTop < top.h / 2) { yBot += top.h / 2 - yTop; yTop = top.h / 2; }
+        if (yBot > H - bottom.h / 2) { yTop -= yBot - (H - bottom.h / 2); yBot = H - bottom.h / 2; }
+        const seg = p => p.sec ? `<div style="height:${p.sec / of * 100}%;background:${p.color}" title="${p.label}"></div>` : '';
+        const label = (p, y) => `
+            <div class="absolute left-0 right-0 pl-2 border-l-2 ${p.sec ? '' : 'opacity-40'}" style="top:${y}px;transform:translateY(-50%);border-color:${p.color}">
+              <div class="text-[11px] leading-tight ${p.strong ? 'font-semibold text-slate-100' : 'text-slate-300'}">${p.label}</div>
+              <div class="flex items-baseline gap-2 leading-tight whitespace-nowrap">
+                <span class="font-mono font-bold text-sm" style="color:${p.color === C.sed ? '#94a3b8' : p.color}">${fmt(p.sec)}</span>
+                <span class="text-[11px] text-slate-300">${pct(p.sec, of)} %</span>
+              </div>
+            </div>`;
+        return `
+          <div class="min-w-0">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 leading-tight">${title}</div>
+            <div class="font-mono font-black text-xl text-slate-100 leading-tight">${big}</div>
+            <div class="flex gap-2 mt-2">
+              <div class="w-9 shrink-0 rounded-lg bg-slate-800 border border-slate-700 overflow-hidden flex flex-col justify-end" style="height:${GAUGE_H}px">${seg(top)}${seg(bottom)}</div>
+              <div class="relative flex-1 min-w-0" style="height:${GAUGE_H}px">${label(top, yTop)}${label(bottom, yBot)}</div>
+            </div>
+            <div class="text-[9px] text-slate-500 mt-1.5 leading-tight">${foot}</div>
+          </div>`;
+      };
+      const g1 = gauge('Session', formatTotalDuration(session), session,
+        { label: 'Activité physique', sec: ap, color: C.ap, strong: true, h: 32 },
+        { label: 'Sédentaire', sec: sed, color: C.sed, h: 32 },
+        '% de la durée de session');
+      const g2 = gauge('Activité physique', fmt(ap), ap,
+        { label: 'APMV', sec: apmv, color: C.apmv, strong: true, h: 32 },
+        { label: 'Faible intensité', sec: light, color: C.light, h: 32 },
+        '% de la durée d\'activité physique');
+      return `
+            <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3">
+              <div class="grid grid-cols-2 gap-3">
+                ${g1}
+                <div class="border-l border-slate-800 pl-3 min-w-0">${g2}</div>
+              </div>
+            </div>`;
+    }
+
     function buildActivityGaugeHtml(student) {
       const z = student.zonesTime || {};
-      const sec = (z.Z3 || 0) + (z.Z4 || 0) + (z.Z5 || 0);                       // cumul Z3 + Z4 + Z5
-      const totalSec = Object.values(z).reduce((a, b) => a + b, 0);               // durée de la session (toutes zones)
+      const sec = (z.Z3 || 0) + (z.Z4 || 0) + (z.Z5 || 0);                       // APMV : Z3 + Z4 + Z5
       const targetMin = getActivityRecommendationMinutes(student);
       const targetSec = targetMin * 60;
       const raw = Math.round((sec / targetSec) * 100);
       const pct = Math.min(100, raw);
-      const ratio = totalSec > 0 ? Math.round((sec / totalSec) * 100) : 0;       // part de la session en activité >= modérée
       const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
-
-      const fillCls = raw >= 100 ? 'bg-emerald-400' : (raw >= 50 ? 'bg-sky-400' : 'bg-amber-400');
-      const txtCls = raw >= 100 ? 'text-emerald-400' : (raw >= 50 ? 'text-sky-400' : 'text-amber-400');
+      const col = raw >= 100 ? '#34d399' : (raw >= 50 ? '#38bdf8' : '#fbbf24');
       const status = raw >= 100
         ? (sec > targetSec ? `Objectif dépassé : +${fmt(sec - targetSec)}` : 'Objectif atteint')
         : `Encore ${fmt(targetSec - sec)} pour l'objectif`;
 
       return `
-        <div class="shrink-0 flex flex-row items-stretch gap-6 md:gap-8">
-          <div class="w-44 flex flex-col justify-between text-center">
-            <div class="text-[10px] uppercase tracking-wider text-slate-400 leading-tight">Activité physique<br>modérée à très forte</div>
-            <div class="flex items-stretch justify-center gap-3 flex-1 my-2 min-h-[110px]">
-              <div class="relative w-6 rounded-full bg-slate-800 border border-slate-700 overflow-hidden">
-                <div class="absolute bottom-0 left-0 right-0 ${fillCls}" style="height:${pct}%"></div>
-              </div>
-              <div class="flex flex-col justify-center items-start text-left">
-                <span class="font-mono font-black text-xl text-slate-100 leading-none">${fmt(sec)}</span>
-                <span class="text-xs text-slate-400 mt-1">sur ${targetMin} min</span>
-                <span class="text-sm font-bold ${txtCls}">${raw}%</span>
-              </div>
-            </div>
-            <div class="text-xs font-semibold leading-tight ${txtCls}">${status}</div>
-          </div>
-
-          <div class="w-36 flex flex-col justify-center items-center text-center border-l border-slate-800 pl-6 md:pl-8">
-            <div class="text-[10px] uppercase tracking-wider text-slate-400 leading-tight">Ratio d'activité<br>modérée à très forte</div>
-            <div class="font-mono font-black text-3xl text-polar-400 mt-2 leading-none">${ratio}%</div>
-            <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-2">
-              <div class="h-full bg-polar-500" style="width:${ratio}%"></div>
-            </div>
-            <div class="text-[11px] text-slate-400 mt-2 leading-tight">${fmt(sec)} d'activité<br>sur ${fmt(totalSec)} de session</div>
+        <div class="w-full md:w-96 shrink-0 flex flex-col gap-3">
+          ${apGaugesHtml(z)}
+          <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 text-center">
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Recommandations journalières (APMV)</div>
+            <div class="font-mono font-black text-2xl mt-1">${fmt(sec)}</div>
+            <div class="text-xs text-slate-400">sur ${targetMin} min recommandées</div>
+            <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-2"><div class="h-full" style="width:${pct}%;background:${col}"></div></div>
+            <div class="text-[11px] font-semibold mt-1" style="color:${col}">${raw}% · ${status}</div>
           </div>
         </div>
       `;
@@ -1898,11 +1938,11 @@
 
         card.innerHTML = `
           <div class="flex items-center justify-between text-xs font-semibold">
-            <span class="text-slate-200">Utilisateur n°${student.studentNumber}${student.activity ? ` <span class="text-polar-400">(${escHtml(student.activity)})</span>` : ''}</span>
+            <span class="text-slate-200">Utilisateur n°${student.studentNumber}${sessionTypeText(student) ? ` <span class="text-polar-400">(${escHtml(sessionTypeText(student))})</span>` : ''}</span>
             <span class="text-slate-400 font-mono text-[10px]">Moy: ${avgHr} | Max: ${maxHr}</span>
           </div>
           <div class="flex flex-col md:flex-row items-stretch gap-4 md:gap-8">
-            <div class="relative flex-1 min-w-0 h-56">
+            <div class="relative flex-1 min-w-0 h-56 md:h-auto md:min-h-[14rem]">
               <canvas id="${canvasId}"></canvas>
             </div>
             ${buildActivityGaugeHtml(student)}
@@ -3178,6 +3218,73 @@
       if (!saved.length && !missing.length && skipped.length) showToast('Ces sessions viennent déjà de la base.', 'info');
     }
 
+    // ===== Opportunités d'activité physique et types d'activité (mêmes listes dans les deux applis) =====
+    const SPORTS_LIST = ['Athlétisme', 'Badminton', 'Basket-ball', 'Course à pied', 'Cyclisme', 'Danse', 'Escalade', 'Fitness / cours collectifs',
+      'Football', 'Gymnastique', 'Handball', 'Marche nordique', 'Musculation', 'Natation', 'Randonnée', 'Rugby', 'Sports de combat',
+      'Tennis', 'Tennis de table', 'Volley-ball', 'Yoga / Pilates'];
+    const OPPORTUNITIES = [
+      { key: 'deplacement', label: 'Déplacement actif', acts: ['Marche', 'Vélo', 'Skate', 'Trottinette mécanique'] },
+      { key: 'club', label: 'Pratique encadrée (club)', acts: SPORTS_LIST },
+      { key: 'autonome', label: 'Pratique autonome', acts: SPORTS_LIST },
+      { key: 'quotidien', label: 'Vie quotidienne', acts: ['Travaux ménagers', 'Bricolage', 'Jardinage / travaux paysagers'] }
+    ];
+    function oppEsc(v) { return (typeof esc === 'function' ? esc : escHtml)(v); }
+    function oppLabel(k) { const o = OPPORTUNITIES.find(x => x.key === k); return o ? o.label : ''; }
+    // Texte court « Opportunité · Activité » (vide si rien n'est renseigné)
+    function sessionTypeText(x) { return [oppLabel(x && x.opportunity), x && x.activity].filter(Boolean).join(' · '); }
+    // Activités déjà ajoutées par l'utilisateur (absentes des listes), par opportunité : elles lui sont reproposées
+    function customActsFrom(list) {
+      const out = {};
+      (list || []).forEach(x => {
+        const o = OPPORTUNITIES.find(y => y.key === x.opportunity);
+        if (o && x.activity && !o.acts.includes(x.activity)) (out[o.key] = out[o.key] || new Set()).add(x.activity);
+      });
+      Object.keys(out).forEach(k => { out[k] = [...out[k]].sort((a, b) => a.localeCompare(b, 'fr')); });
+      return out;
+    }
+    const oppExtra = {};
+    function actOptionsHtml(id, opp, act) {
+      const o = OPPORTUNITIES.find(x => x.key === opp);
+      if (!o) return '<option value="">Activité…</option>';
+      const list = [...o.acts, ...((oppExtra[id] || {})[opp] || [])];
+      if (act && !list.includes(act)) list.push(act);
+      return '<option value="">Activité…</option>'
+        + list.map(a => `<option value="${oppEsc(a)}" ${a === act ? 'selected' : ''}>${oppEsc(a)}</option>`).join('')
+        + '<option value="__other__">+ Autre (ajouter)…</option>';
+    }
+    // Deux menus liés : opportunité, puis activité (dépend de l'opportunité) ; « Autre » ouvre un champ de saisie
+    function oppSelectorsHtml(id, opp, act, extra) {
+      oppExtra[id] = extra || {};
+      const sel = 'bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-polar-500 disabled:opacity-40';
+      return `<select id="${id}_opp" onchange="oppChanged('${id}')" class="${sel}" title="Opportunité d'activité physique">
+          <option value="">Opportunité d'AP…</option>
+          ${OPPORTUNITIES.map(o => `<option value="${o.key}" ${o.key === opp ? 'selected' : ''}>${o.label}</option>`).join('')}
+        </select>
+        <select id="${id}_act" onchange="actChanged('${id}')" class="${sel}" title="Type d'activité" ${opp ? '' : 'disabled'}>${actOptionsHtml(id, opp, act)}</select>
+        <input id="${id}_other" type="text" maxlength="40" placeholder="Nouvelle activité" class="${sel} hidden w-40">`;
+    }
+    function oppChanged(id) {
+      const opp = document.getElementById(id + '_opp').value;
+      const a = document.getElementById(id + '_act');
+      a.innerHTML = actOptionsHtml(id, opp, '');
+      a.disabled = !opp;
+      document.getElementById(id + '_other').classList.add('hidden');
+    }
+    function actChanged(id) {
+      const other = document.getElementById(id + '_other');
+      const on = document.getElementById(id + '_act').value === '__other__';
+      other.classList.toggle('hidden', !on);
+      if (on) other.focus();
+    }
+    // { opportunity, activity, complete }
+    function readOpp(id) {
+      const o = document.getElementById(id + '_opp'), a = document.getElementById(id + '_act'), other = document.getElementById(id + '_other');
+      if (!o || !a) return { opportunity: '', activity: '', complete: false };
+      const activity = (a.value === '__other__' ? other.value : a.value).trim().slice(0, 40);
+      return { opportunity: o.value, activity, complete: !!(o.value && activity) };
+    }
+    const TODO_BADGE = '<span class="inline-block text-[10px] font-semibold text-amber-200 bg-amber-500/15 border border-amber-500/40 rounded px-1.5 py-0.5 align-middle">À compléter</span>';
+
     // --- liste, ouverture et suppression des sessions enregistrées ---
     async function loadSessionsList() {
       const sel = document.getElementById('dbSessionsNum').value;
@@ -3221,8 +3328,8 @@
         <label class="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800 bg-slate-900/60 text-xs cursor-pointer">
           <input type="checkbox" data-si="${i}" class="w-4 h-4 accent-rose-600">
           <span class="font-mono font-bold text-slate-200 w-14">N° ${r.num}</span>
-          <span class="text-slate-300 flex-1">${escHtml(sessionSummaryText(r))}${r.activity ? ` <b class="text-polar-400">(${escHtml(r.activity)})</b>` : ''}</span>
-          <button type="button" onclick="event.preventDefault(); editSessionActivity(${i})" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300" title="Préciser le type d'activité">Activité</button>
+          <span class="text-slate-300 flex-1">${escHtml(sessionSummaryText(r))} ${r.opportunity ? `<b class="text-polar-400">(${escHtml(sessionTypeText(r))})</b>` : TODO_BADGE}</span>
+          <button type="button" onclick="event.preventDefault(); editSessionActivity(${i})" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300" title="Opportunité d'activité physique et activité">Activité</button>
           <span class="text-[10px] text-slate-500">${r.by === 'etudiant' ? 'étudiant' : 'enseignant'}${r.oldQr ? ' · ancien QR' : ''}</span>
         </label>`).join('');
     }
@@ -3242,23 +3349,39 @@
         st.realSensorId = r.sensorId;
         st.importSource = 'base';
         st.activity = r.activity || '';
+        st.opportunity = r.opportunity || '';
         return st;
       });
       closeDbModal();
       showImportedBilan(students, `${students.length} session(s) chargée(s) depuis la base.`);
     }
 
-    async function editSessionActivity(i) {
+    // Opportunité d'activité physique + activité d'une session de la base (mêmes menus que dans l'espace utilisateur)
+    function editSessionActivity(i) {
       const r = dbState.sessionsCache[i];
       if (!r) return;
-      const v = prompt("Type d'activité de cette session (laisser vide pour l'effacer) :", r.activity || '');
-      if (v === null) return;
-      const val = v.trim().slice(0, 40);
+      const same = dbState.sessionsCache.filter(x => Number(x.num) === Number(r.num));
+      document.getElementById('oppProfBody').innerHTML = `
+        <div class="font-bold text-sm text-slate-100">Utilisateur n°${r.num} · ${escHtml(sessionSummaryText(r))}</div>
+        <div class="flex flex-wrap items-center gap-2">${oppSelectorsHtml('prof', r.opportunity || '', r.activity || '', customActsFrom(same))}</div>
+        <p id="oppProfErr" class="text-[11px] text-rose-300"></p>
+        <div class="flex justify-end gap-2">
+          <button onclick="document.getElementById('oppProfModal').classList.add('hidden')" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs">Annuler</button>
+          <button onclick="saveSessionActivity(${i})" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold">Enregistrer</button>
+        </div>`;
+      document.getElementById('oppProfModal').classList.remove('hidden');
+    }
+    async function saveSessionActivity(i) {
+      const r = dbState.sessionsCache[i];
+      const v = readOpp('prof');
+      if (!r) return;
+      if (!v.complete) { document.getElementById('oppProfErr').textContent = "Choisissez l'opportunité puis l'activité."; return; }
       try {
-        await r.ref.update({ activity: val });
-        r.activity = val;
+        await r.ref.update({ opportunity: v.opportunity, activity: v.activity });
+        r.opportunity = v.opportunity; r.activity = v.activity;
+        document.getElementById('oppProfModal').classList.add('hidden');
         renderSessionsList();
-      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
+      } catch (e) { document.getElementById('oppProfErr').textContent = 'Enregistrement impossible : ' + (e.code || e.message); }
     }
 
     async function deleteSelectedSessions() {
