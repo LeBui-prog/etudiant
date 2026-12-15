@@ -400,6 +400,8 @@
           <div class="text-right"><div class="font-mono font-black text-polar-400">${r.ratio}%</div><div class="text-[9px] text-slate-500 leading-tight">activité modérée<br>à très forte</div></div></button>`;
       }).join('');
       fitSessionList();
+      // les styles de la page peuvent s'appliquer un peu après l'affichage de la liste : nouvelle mesure ensuite
+      requestAnimationFrame(fitSessionList); setTimeout(fitSessionList, 300); setTimeout(fitSessionList, 1200);
       // session ouverte gardée si elle est dans le filtre, sinon la plus récente du filtre
       const keepId = window.__openSessionId;
       const k = keepId ? sessions.findIndex(x => x.id === keepId) : -1;
