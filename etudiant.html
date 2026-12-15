@@ -1363,6 +1363,7 @@
       const count = { gold: 0, silver: 0, bronze: 0, choc: 0, none: 0 };
       all.forEach(x => count[x.status]++);
       const totalApmv = Object.values(days).reduce((a, x) => a + x.apmv, 0);
+      const totalAp = Object.values(days).reduce((a, x) => a + x.totalAp, 0);   // toutes intensités sauf sédentaire
 
       // Un bloc par mois, semaines du lundi au dimanche
       const months = [];
@@ -1401,7 +1402,7 @@
       el.innerHTML = `
         <div class="flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-slate-300">
           <span>Du <b>${first.toLocaleDateString('fr-FR')}</b> au <b>${last.toLocaleDateString('fr-FR')}</b> · ${all.length} jour(s)</span>
-          <span>${sessions.length} session(s) · APMV cumulée ${minTxt(totalApmv)}</span>
+          <span>${sessions.length} session(s) · Durée totale d'AP ${minTxt(totalAp)} dont ${minTxt(totalApmv)} d'AP modérée à vigoureuse</span>
           <span class="inline-flex items-center gap-2">Mes médailles : ${tally}</span>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[10px] text-slate-400">${legend}</div>
@@ -1450,11 +1451,7 @@
           </div>
           <div class="space-y-2">
             <div>
-              <div class="flex justify-between text-[11px] text-slate-400"><span>Volume d'AP : ${minTxt(x.totalAp)} sur ${x.target / 60} min recommandées</span><span>${Math.round(x.totalAp / x.target * 100)}%</span></div>
-              <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-1"><div class="h-full" style="width:${pctOf(x.totalAp)}%;background:#e2e8f0"></div></div>
-            </div>
-            <div>
-              <div class="flex justify-between text-[11px] text-slate-400"><span>APMV : ${minTxt(x.apmv)} sur ${x.target / 60} min recommandées</span><span>${Math.round(x.apmv / x.target * 100)}%</span></div>
+              <div class="flex justify-between text-[11px] text-slate-400"><span>APMV : ${minTxt(x.apmv)} sur ${x.target / 60} min recommandées (recommandation officielle)</span><span>${Math.round(x.apmv / x.target * 100)}%</span></div>
               <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-1"><div class="h-full" style="width:${pctOf(x.apmv)}%;background:${ZONES[2].color}"></div></div>
             </div>
           </div>
