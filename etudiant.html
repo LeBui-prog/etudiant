@@ -313,15 +313,37 @@
       if (sessFilter.activity && sessFilter.activity !== '__none__' && (x.activity || '') !== sessFilter.activity) return false;
       return true;
     }
-    function setSessFilter(key, value) { sessFilter[key] = value; renderSessionList(); }
+    // Filtres en cascade (période → opportunité → activité) : changer un filtre remet à zéro ceux qui le suivent
+    // quand leur valeur ne correspond plus à aucune session ; changer l'opportunité remet toujours l'activité à zéro.
+    const SESS_FILTER_ORDER = ['period', 'opportunity', 'activity'];
+    function sessionMatchesUpTo(x, upto) {
+      const saved = { ...sessFilter };
+      SESS_FILTER_ORDER.slice(SESS_FILTER_ORDER.indexOf(upto)).forEach(k => { sessFilter[k] = k === 'period' ? 'all' : ''; });
+      const ok = sessionMatches(x);
+      Object.assign(sessFilter, saved);
+      return ok;
+    }
+    function setSessFilter(key, value) {
+      sessFilter[key] = value;
+      if (key === 'opportunity') sessFilter.activity = '';
+      if (key === 'period') {
+        const pool = sessions.filter(x => sessionMatchesUpTo(x, 'opportunity'));
+        if (sessFilter.opportunity && !pool.some(x => sessFilter.opportunity === '__none__' ? !x.opportunity : x.opportunity === sessFilter.opportunity)) { sessFilter.opportunity = ''; sessFilter.activity = ''; }
+        const pool2 = sessions.filter(x => sessionMatchesUpTo(x, 'activity'));
+        if (sessFilter.activity && !pool2.some(x => sessFilter.activity === '__none__' ? !x.activity : x.activity === sessFilter.activity)) sessFilter.activity = '';
+      }
+      renderSessionList();
+    }
 
     function renderSessionFilters(shown) {
       const box = document.getElementById('sessionFilters');
       if (!box) return;
       if (!sessions.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
       const months = [...new Set(sessions.map(x => monthKey(x.t0)))];   // sessions déjà triées de la plus récente à la plus ancienne
-      const acts = [...new Set(sessions.map(x => x.activity).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
-      const hasNoAct = sessions.some(x => !x.activity);
+      const poolOpp = sessions.filter(x => sessionMatchesUpTo(x, 'opportunity'));   // sessions de la période choisie
+      const poolAct = sessions.filter(x => sessionMatchesUpTo(x, 'activity'));      // ... et de l'opportunité choisie
+      const acts = [...new Set(poolAct.map(x => x.activity).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+      const hasNoAct = poolAct.some(x => !x.activity);
       const sel = 'bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-polar-500';
       const opt = (v, label, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
       const monthLabel = k => { const [y, m] = k.split('-'); const t = new Date(+y, +m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -331,7 +353,7 @@
           ${months.map(k => opt(k, monthLabel(k), sessFilter.period)).join('')}
         </select>
         <select onchange="setSessFilter('opportunity', this.value)" class="${sel}" title="Opportunité d'activité physique">
-          ${opt('', 'Toutes les opportunités', sessFilter.opportunity)}${OPPORTUNITIES.filter(o => sessions.some(x => x.opportunity === o.key)).map(o => opt(o.key, o.label, sessFilter.opportunity)).join('')}${sessions.some(x => !x.opportunity) ? opt('__none__', 'À compléter', sessFilter.opportunity) : ''}
+          ${opt('', 'Toutes les opportunités', sessFilter.opportunity)}${OPPORTUNITIES.filter(o => poolOpp.some(x => x.opportunity === o.key)).map(o => opt(o.key, o.label, sessFilter.opportunity)).join('')}${poolOpp.some(x => !x.opportunity) ? opt('__none__', 'À compléter', sessFilter.opportunity) : ''}
         </select>
         <select onchange="setSessFilter('activity', this.value)" class="${sel}" title="Type d'activité">
           ${opt('', 'Toutes les activités', sessFilter.activity)}${acts.map(a => opt(a, a, sessFilter.activity)).join('')}${hasNoAct ? opt('__none__', 'Activité non précisée', sessFilter.activity) : ''}
