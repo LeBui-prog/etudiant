@@ -1838,29 +1838,11 @@
             </div>`;
     }
 
+    // Bilan : les deux jauges (session, activité physique). Les recommandations journalières sont suivies dans « Mon suivi ».
     function buildActivityGaugeHtml(student) {
-      const z = student.zonesTime || {};
-      const sec = (z.Z3 || 0) + (z.Z4 || 0) + (z.Z5 || 0);                       // APMV : Z3 + Z4 + Z5
-      const targetMin = getActivityRecommendationMinutes(student);
-      const targetSec = targetMin * 60;
-      const raw = Math.round((sec / targetSec) * 100);
-      const pct = Math.min(100, raw);
-      const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
-      const col = raw >= 100 ? '#34d399' : (raw >= 50 ? '#38bdf8' : '#fbbf24');
-      const status = raw >= 100
-        ? (sec > targetSec ? `Objectif dépassé : +${fmt(sec - targetSec)}` : 'Objectif atteint')
-        : `Encore ${fmt(targetSec - sec)} pour l'objectif`;
-
       return `
-        <div class="w-full md:w-96 shrink-0 flex flex-col gap-3">
-          ${apGaugesHtml(z)}
-          <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 text-center">
-            <div class="text-[10px] uppercase tracking-wider text-slate-400">Recommandations journalières (APMV)</div>
-            <div class="font-mono font-black text-2xl mt-1">${fmt(sec)}</div>
-            <div class="text-xs text-slate-400">sur ${targetMin} min recommandées</div>
-            <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-2"><div class="h-full" style="width:${pct}%;background:${col}"></div></div>
-            <div class="text-[11px] font-semibold mt-1" style="color:${col}">${raw}% · ${status}</div>
-          </div>
+        <div class="w-full md:w-96 shrink-0">
+          ${apGaugesHtml(student.zonesTime || {})}
         </div>
       `;
     }

@@ -483,13 +483,6 @@
           <div class="md:col-span-3 relative h-56 md:h-64 bg-slate-950/50 rounded-xl p-2 border border-slate-800"><canvas id="chart"></canvas></div>
           <div class="md:col-span-2 grid grid-cols-1 gap-3 content-start">
             ${apBarsHtml(r)}
-            <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 text-center">
-              <div class="text-[10px] uppercase tracking-wider text-slate-400">Recommandations journalières (APMV)</div>
-              <div class="font-mono font-black text-2xl mt-1">${fmt(r.active)}</div>
-              <div class="text-xs text-slate-400">sur ${target / 60} min recommandées</div>
-              <div class="h-2 rounded-full bg-slate-800 overflow-hidden mt-2"><div class="h-full" style="width:${Math.min(100, rawPct)}%;background:${col}"></div></div>
-              <div class="text-[11px] font-semibold mt-1" style="color:${col}">${rawPct}% · ${status}</div>
-            </div>
           </div>
         </div>
         <div>
