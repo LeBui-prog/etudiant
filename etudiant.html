@@ -397,8 +397,8 @@
         return `<button onclick="showBilan(${i})" data-i="${i}" class="sess w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 hover:border-slate-600">
           <div><div class="text-xs font-semibold">${d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} · ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>
           <div class="text-[11px] mt-0.5">${s.opportunity ? `<span class="text-polar-400">${esc(sessionTypeText(s))}</span>` : TODO_BADGE}</div>
-          <div class="text-[11px] text-slate-400">Durée ${fmtLong(r.total)} · moy ${r.avg} bpm</div></div>
-          <div class="text-right"><div class="font-mono font-black text-polar-400">${r.ratio}%</div><div class="text-[9px] text-slate-500 leading-tight">activité modérée<br>à très forte</div></div></button>`;
+          <div class="text-[11px] text-slate-400">Durée ${fmtUnits(r.total)} · moy ${r.avg} bpm</div></div>
+          <div class="text-right leading-tight shrink-0"><div class="text-[10px] text-slate-400">Activité physique</div><div class="font-bold text-sm text-slate-100 whitespace-nowrap">${fmtUnits(r.z[1] + r.active)}</div><div class="text-[11px] whitespace-nowrap" style="color:${ZONES[2].color}">dont APMV ${fmtUnits(r.active)}</div></div></button>`;
       }).join('');
       fitSessionList();
       // les styles de la page peuvent s'appliquer un peu après l'affichage de la liste : nouvelle mesure ensuite
@@ -511,7 +511,7 @@
       const el = document.getElementById('bilan');
       el.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <div><h2 class="font-bold">Bilan de session${sessionTypeText(s) ? ` <span class="text-polar-400">(${esc(sessionTypeText(s))})</span>` : ''}</h2><p class="text-[11px] text-slate-400">${d.toLocaleDateString('fr-FR')} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · durée ${fmtLong(r.total)}</p></div>
+          <div><h2 class="font-bold">Bilan de session${sessionTypeText(s) ? ` <span class="text-polar-400">(${esc(sessionTypeText(s))})</span>` : ''}</h2><p class="text-[11px] text-slate-400">${d.toLocaleDateString('fr-FR')} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · durée ${fmtUnits(r.total)}</p></div>
           <div class="text-[11px] text-slate-400 text-right">Âge ${esc(r.th.age)} ans · FC max ${r.th.fcMax} · FC repos ${esc(r.th.rest || '--')}${profile && profile.fcRestMorning > 0 ? ' (au réveil)' : ''} · FC moy ${r.avg} / max ${r.max} bpm
             <div class="mt-1.5"><button onclick="deleteSession(${i})" class="px-2.5 py-1 bg-slate-800 hover:bg-rose-900/60 border border-slate-700 hover:border-rose-500/40 text-rose-300 rounded-lg text-[11px] font-semibold">🗑 Supprimer cette session</button></div>
           </div>
