@@ -1021,7 +1021,7 @@
 
       closeEditStudentModal();
       const p = dbState.profiles[student.studentNumber];
-      const restChanged = student.fcRest > 0 && (!p || p.fcRest !== student.fcRest);
+      const restChanged = student.fcRest > 0 && (!p || profRest(p) !== student.fcRest);
       if (ageChanged || restChanged) saveToProfile(student, { age: ageChanged, rest: restChanged });
       else showToast("Profil utilisateur mis à jour.", "success");
     }
@@ -2314,7 +2314,7 @@
         const prof = p.defaultNum ? dbState.profiles[p.defaultNum] : null;
         if (prof && !p.fromBase) {
           p.ageSuggested = prof.age || 21;
-          if (prof.fcRest > 0) p.restSuggested = prof.fcRest;
+          if (profRest(prof) > 0) p.restSuggested = profRest(prof);
           p.fcMaxMeasured = prof.fcMaxMeasured > 0 ? prof.fcMaxMeasured : 0;
         }
         const tr = document.createElement('tr');
@@ -2921,13 +2921,16 @@
       try { await loadProfiles(); } catch (e) { console.warn('Profils non rechargés', e); }
     }
 
+    // FC de repos du profil : FC min au réveil (la plus fiable) en priorité, sinon FC de repos (séance ou saisie)
+    function profRest(p) { return p && p.fcRestMorning > 0 ? p.fcRestMorning : (p && p.fcRest > 0 ? p.fcRest : 0); }
+
     function applyProfileToStudent(student) {
       const p = dbState.profiles[student.studentNumber];
       if (!p) return;
       student.age = p.age || student.age || 21;
       student.fcMaxMeasured = p.fcMaxMeasured > 0 ? p.fcMaxMeasured : 0;
-      if (p.fcRest > 0 && !(student.fcRest > 0)) {
-        student.fcRest = p.fcRest;
+      if (profRest(p) > 0 && !(student.fcRest > 0)) {
+        student.fcRest = profRest(p);
         student.restPhase = 'manual';     // FC min mesurée par l'utilisateur : conservée (pas de pré-session nécessaire)
       }
       student.profileStamp = p.updatedAt || p.createdAt || 0;
@@ -2947,7 +2950,7 @@
         if (!p || !stamp || s.profileStamp === stamp || s.restPhase === 'measuring') return;
         s.age = p.age || s.age;
         s.fcMaxMeasured = p.fcMaxMeasured > 0 ? p.fcMaxMeasured : 0;
-        if (p.fcRest > 0) { s.fcRest = p.fcRest; s.restPhase = 'manual'; }
+        if (profRest(p) > 0) { s.fcRest = profRest(p); s.restPhase = 'manual'; }
         s.profileStamp = stamp;
         calculateZones(s);
         changed.push(`n°${s.studentNumber} (FC min ${s.fcRest || '--'} · FC max ${s.fcMax})`);
@@ -3060,7 +3063,7 @@
           <td class="p-1.5 font-mono font-bold text-slate-200">N° ${num}</td>
           <td class="p-1.5 font-mono text-amber-400">${escHtml(id)}</td>
           <td class="p-1.5"><input type="number" min="3" max="99" value="${p ? p.age : ''}" ${p ? '' : 'disabled'} onchange="saveProfileAge(${num}, this.value)" class="${inp} w-16 p-1"></td>
-          <td class="p-1.5 font-mono text-[11px] text-slate-300">${p ? `${p.fcRest > 0 ? p.fcRest : '--'} / ${p.fcMaxMeasured > 0 ? p.fcMaxMeasured + ' <span class="text-emerald-400">mes.</span>' : calcFcMaxGellish(p.age || 21)}` : ''}</td>
+          <td class="p-1.5 font-mono text-[11px] text-slate-300">${p ? `${profRest(p) || '--'}${p.fcRestMorning > 0 ? ' <span class="text-emerald-400" title="FC min mesurée au réveil">réveil</span>' : (p.fcRest > 0 ? ' <span class="text-amber-300" title="Pas de FC min au réveil : FC de repos mesurée en séance ou saisie">séance</span>' : '')} / ${p.fcMaxMeasured > 0 ? p.fcMaxMeasured + ' <span class="text-emerald-400">mes.</span>' : calcFcMaxGellish(p.age || 21)}` : ''}</td>
           <td class="p-1.5 text-[11px] ${p ? 'text-emerald-400' : 'text-slate-500'}">${p ? 'QR actif' : 'Pas de QR'}</td>
           <td class="p-1.5 text-right whitespace-nowrap">
             ${p ? `<button onclick="showQr(${num})" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">QR</button>
@@ -3095,7 +3098,8 @@
 
         <div>
           <div class="flex items-center justify-between mb-1">
-            <span class="text-[10px] uppercase tracking-wider text-slate-400">Utilisateurs (table de mappage) et QR codes</span>
+            <span class="text-[10px] uppercase tracking-wider text-slate-400">Utilisateurs (table de mappage) et QR codes
+              <span class="normal-case tracking-normal ml-2 text-emerald-300">FC min au réveil : ${Object.values(dbState.profiles).filter(x => x.fcRestMorning > 0).length} / ${Object.keys(dbState.profiles).length} utilisateur(s)</span></span>
             <span class="space-x-1">
               <button onclick="createMissingQr()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Créer les QR manquants</button>
               <button onclick="printAllQr()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Imprimer les fiches QR</button>
@@ -3126,14 +3130,25 @@
       renderSessionsList();
     }
 
+    // Âge modifié dans la Base : FC max théorique (Gellish), FC de réserve et seuils recalculés partout
     async function saveProfileAge(num, value) {
       const p = dbState.profiles[num];
       const age = parseInt(value, 10);
       if (!p || !(age >= 3 && age <= 99)) { if (p) showToast('Âge invalide (3 à 99 ans).', 'error'); return; }
       try {
-        await fbDb.collection('profiles').doc(p.code).update({ age });
-        p.age = age;
-        showToast(`Âge du n°${num} enregistré.`, 'success');
+        const stamp = Date.now();
+        await fbDb.collection('profiles').doc(p.code).update({ age, updatedAt: stamp });
+        p.age = age; p.updatedAt = stamp;
+        // capteur connecté pour ce n° : âge, FC max théorique et zones mis à jour tout de suite
+        state.students.concat(state.liveBackup || []).filter(st => !st.imported && Number(st.studentNumber) === Number(num)).forEach(st => {
+          st.age = age;
+          st.profileStamp = stamp;
+          calculateZones(st);   // FC max = FC max mesurée si elle existe, sinon 207 − 0,7 × âge
+        });
+        renderStudentsGrid(); updateLiveChart(); updatePhysioFrame();
+        renderDbModal();      // colonne « FC min / max » de la Base
+        const fcMax = p.fcMaxMeasured > 0 ? `${p.fcMaxMeasured} (mesurée)` : `${calcFcMaxGellish(age)} (théorique)`;
+        showToast(`Âge du n°${num} enregistré : ${age} ans · FC max ${fcMax}.`, 'success');
       } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
     }
 
@@ -3367,7 +3382,12 @@
       if (!confirmReplaceBilan()) return;
       const students = recs.map(r => {
         const samples = (r.hr || []).map((v, i) => (v == null ? null : { t: i, hr: v })).filter(Boolean);
-        const st = buildImportedStudent({ samples, rate: 1, fcMaxMeasured: r.fcMax > 0 ? r.fcMax : 0 }, r.num, `Utilisateur n°${r.num}`, r.age || 21, r.fcRest || computeReliableRest(samples.map(x => x.hr)));
+        // âge et FC max du profil actuel (sessions passées recalculées si l'âge a changé) ; FC de repos de la session
+        const prof = dbState.profiles[r.num];
+        const age = (prof && prof.age) || r.age || 21;
+        const fcMaxMeasured = prof ? (prof.fcMaxMeasured > 0 ? prof.fcMaxMeasured : 0) : (r.fcMax > 0 && r.fcMax !== calcFcMaxGellish(r.age || 21) ? r.fcMax : 0);
+        const rest = prof && prof.fcRestMorning > 0 ? prof.fcRestMorning : (r.fcRest || computeReliableRest(samples.map(x => x.hr)));   // FC min au réveil prioritaire
+        const st = buildImportedStudent({ samples, rate: 1, fcMaxMeasured }, r.num, `Utilisateur n°${r.num}`, age, rest);
         st.startEpoch = r.t0;
         st.realSensorId = r.sensorId;
         st.importSource = 'base';
@@ -3725,7 +3745,7 @@
       if (!p || student.restPhase === 'measuring') return;
       student.age = p.age || student.age;
       student.fcMaxMeasured = p.fcMaxMeasured > 0 ? p.fcMaxMeasured : 0;
-      if (p.fcRest > 0 && student.restPhase !== 'done') { student.fcRest = p.fcRest; student.restPhase = 'manual'; }
+      if (profRest(p) > 0 && student.restPhase !== 'done') { student.fcRest = profRest(p); student.restPhase = 'manual'; }
       student.profileStamp = p.updatedAt || p.createdAt || 0;
       calculateZones(student);
     }
