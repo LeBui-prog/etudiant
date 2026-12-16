@@ -33,6 +33,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <style>
     body { font-family: 'Inter', sans-serif; }
@@ -82,7 +83,10 @@
             <h2 class="font-bold text-sm">Mes sessions</h2>
             <button onclick="loadSessions()" title="Actualiser la liste" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 rounded-lg text-xs">↻ Actualiser</button>
           </div>
-          <button id="importBtn" onclick="openImport()" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold">Récupérer depuis mon capteur</button>
+          <div class="flex flex-wrap gap-2 justify-end">
+            <button id="manualBtn" onclick="openManual()" class="hidden px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 rounded-lg text-xs font-semibold" title="Réservé à l'enseignant : session déclarée, sans mesure de la fréquence cardiaque">+ session sans capteur</button>
+            <button id="importBtn" onclick="openImport()" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold">+ session avec capteur</button>
+          </div>
         </div>
         <div id="sessionFilters" class="hidden flex flex-wrap items-center gap-2 text-xs"></div>
         <div id="sessions" class="space-y-2 max-h-72 overflow-y-auto pr-1" style="scrollbar-gutter: stable"></div>
@@ -92,6 +96,10 @@
       </div>
     </section>
   </main>
+
+  <div id="manualModal" class="fixed inset-0 z-50 bg-slate-950/90 hidden flex items-center justify-center p-3">
+    <div id="manualBody" class="glass rounded-2xl max-w-md w-full p-5 space-y-3"></div>
+  </div>
 
   <div id="oppModal" class="fixed inset-0 z-50 bg-slate-950/90 hidden flex items-center justify-center p-3">
     <div id="oppModalBody" class="glass rounded-2xl max-w-md w-full p-5 space-y-3"></div>
@@ -213,6 +221,7 @@
       document.getElementById('app').classList.remove('hidden');
       installTeacherView = teacherView;
       installReady = true;
+      if (teacherView) detectTeacher();
       renderInstallBanner();
       await loadSessions();
       startStreamListener();
@@ -300,13 +309,15 @@
     const TODO_BADGE = '<span class="inline-block text-[10px] font-semibold text-amber-200 bg-amber-500/15 border border-amber-500/40 rounded px-1.5 py-0.5 align-middle">À compléter</span>';
 
     // ===== Filtres de « Mes sessions » : période, opportunité et type d'activité =====
-    const sessFilter = { period: 'all', opportunity: '', activity: '' };
+    const sessFilter = { period: 'all', opportunity: '', activity: '', kind: '' };
     function monthKey(t) { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
     function sessionMatches(x) {
       const p = sessFilter.period, now = Date.now();
       if (p === '7d' && x.t0 < now - 7 * 86400000) return false;
       if (p === '30d' && x.t0 < now - 30 * 86400000) return false;
       if (/^\d{4}-\d{2}$/.test(p) && monthKey(x.t0) !== p) return false;
+      if (sessFilter.kind === 'capteur' && isManual(x)) return false;
+      if (sessFilter.kind === 'manuel' && !isManual(x)) return false;
       if (sessFilter.opportunity === '__none__' && x.opportunity) return false;
       if (sessFilter.opportunity && sessFilter.opportunity !== '__none__' && (x.opportunity || '') !== sessFilter.opportunity) return false;
       if (sessFilter.activity === '__none__' && x.activity) return false;
@@ -358,8 +369,11 @@
         <select onchange="setSessFilter('activity', this.value)" class="${sel}" title="Type d'activité">
           ${opt('', 'Toutes les activités', sessFilter.activity)}${acts.map(a => opt(a, a, sessFilter.activity)).join('')}${hasNoAct ? opt('__none__', 'Activité non précisée', sessFilter.activity) : ''}
         </select>
+        ${sessions.some(isManual) || sessFilter.kind ? `<select onchange="setSessFilter('kind', this.value)" class="${sel}" title="Avec ou sans capteur">
+          ${opt('', 'Avec et sans capteur', sessFilter.kind)}${opt('capteur', 'Avec capteur', sessFilter.kind)}${opt('manuel', 'Sans capteur', sessFilter.kind)}
+        </select>` : ''}
         <span class="text-[11px] text-slate-400">${shown} session(s) affichée(s) sur ${sessions.length}</span>
-        ${sessFilter.period !== 'all' || sessFilter.opportunity || sessFilter.activity ? `<button onclick="sessFilter.period='all'; sessFilter.opportunity=''; sessFilter.activity=''; renderSessionList()" class="text-[11px] text-polar-400 hover:text-polar-300 underline">Effacer les filtres</button>` : ''}`;
+        ${sessFilter.period !== 'all' || sessFilter.opportunity || sessFilter.activity || sessFilter.kind ? `<button onclick="sessFilter.period='all'; sessFilter.opportunity=''; sessFilter.activity=''; sessFilter.kind=''; renderSessionList()" class="text-[11px] text-polar-400 hover:text-polar-300 underline">Effacer les filtres</button>` : ''}`;
       box.classList.remove('hidden');
     }
 
@@ -396,9 +410,9 @@
         const d = new Date(s.t0);
         return `<button onclick="showBilan(${i})" data-i="${i}" class="sess w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 hover:border-slate-600">
           <div><div class="text-xs font-semibold">${d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} · ${hourTxt(d)}</div>
-          <div class="text-[11px] mt-0.5">${s.opportunity ? `<span class="text-polar-400">${esc(sessionTypeText(s))}</span>` : TODO_BADGE}</div>
-          <div class="text-[11px] text-slate-400">Durée ${fmtUnits(r.total)} · moy ${r.avg} bpm</div></div>
-          <div class="text-right leading-tight shrink-0"><div class="text-[10px] text-slate-400">Activité physique</div><div class="font-bold text-sm text-slate-100 whitespace-nowrap">${fmtUnits(r.z[1] + r.active)}</div><div class="text-[11px] whitespace-nowrap" style="color:${ZONES[2].color}">dont APMV ${fmtUnits(r.active)}</div></div></button>`;
+          <div class="text-[11px] mt-0.5">${s.opportunity ? `<span class="text-polar-400">${esc(sessionTypeText(s))}</span>` : TODO_BADGE}${isManual(s) ? ' ' + MANUAL_BADGE : ''}</div>
+          <div class="text-[11px] text-slate-400">Durée ${fmtUnits(r.total)}${isManual(s) ? '' : ` · moy ${r.avg} bpm`}</div></div>
+          <div class="text-right leading-tight shrink-0"><div class="text-[10px] text-slate-400">Activité physique</div><div class="font-bold text-sm text-slate-100 whitespace-nowrap">${fmtUnits(r.manual ? r.unknown : r.z[1] + r.active)}</div><div class="text-[11px] whitespace-nowrap" style="color:${r.manual ? '#94a3b8' : ZONES[2].color}">${r.manual ? 'intensité ?' : 'dont APMV ' + fmtUnits(r.active)}</div></div></button>`;
       }).join('');
       fitSessionList();
       // les styles de la page peuvent s'appliquer un peu après l'affichage de la liste : nouvelle mesure ensuite
@@ -420,8 +434,15 @@
       return { age, rest, ...thresholds(age, rest, fcMax) };
     }
 
+    function isManual(s) { return !!(s && s.manual); }
+    const MANUAL_BADGE = '<span class="inline-block text-[10px] font-semibold text-slate-200 bg-slate-700/60 border border-slate-500 rounded px-1.5 py-0.5 align-middle">sans capteur</span>';
+
     function summarize(s) {
       const th = sessionTh(s);
+      if (isManual(s)) {   // session sans capteur : durée d'AP connue, intensité inconnue (« ? »), pas d'APMV comptée
+        const d = Math.max(0, Math.round(s.duration || 0));
+        return { th, manual: true, z: [0, 0, 0, 0, 0], total: d, active: 0, unknown: d, ratio: 0, avg: '--', max: '--' };
+      }
       const z = [0, 0, 0, 0, 0];
       const vals = [];
       (s.hr || []).forEach(v => { if (v == null) return; vals.push(v); z[zoneIndex(th.t, v)]++; });
@@ -496,6 +517,7 @@
       if (!s) return;
       window.__openSessionId = s.id;
       document.querySelectorAll('.sess').forEach(b => b.classList.toggle('border-polar-500', +b.dataset.i === i));
+      if (isManual(s)) { showManualBilan(i); return; }
       const r = summarize(s);
       const target = recoTargetSec();
       const rawPct = Math.round(r.active / target * 100);
@@ -538,6 +560,42 @@
 
     // Type d'activité : seul champ qu'un étudiant peut modifier sur une session
     // Suppression d'une session de l'utilisateur (définitive, pour lui comme pour l'enseignant)
+    // Bilan d'une session sans capteur : durée, opportunité, activité ; intensité inconnue
+    function showManualBilan(i) {
+      const s = sessions[i];
+      const d = new Date(s.t0);
+      if (chart) { chart.destroy(); chart = null; }
+      const el = document.getElementById('bilan');
+      const cell = (label, val, color) => `<div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800 text-center">
+          <div class="text-[10px] font-medium" style="color:${color || '#94a3b8'}">${label}</div><div class="font-bold text-sm mt-0.5">${val}</div></div>`;
+      el.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div><h2 class="font-bold">Session sans capteur${sessionTypeText(s) ? ` <span class="text-polar-400">(${esc(sessionTypeText(s))})</span>` : ''}</h2>
+            <p class="text-[11px] text-slate-400">${d.toLocaleDateString('fr-FR')} à ${hourTxt(d)} · durée ${fmtUnits(s.duration || 0)} · saisie par ${s.by === 'etudiant' ? "l'utilisateur" : "l'enseignant"}</p></div>
+          <div><button onclick="deleteSession(${i})" class="px-2.5 py-1 bg-slate-800 hover:bg-rose-900/60 border border-slate-700 hover:border-rose-500/40 text-rose-300 rounded-lg text-[11px] font-semibold">🗑 Supprimer cette session</button></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 ${s.opportunity ? '' : 'p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10'}">
+          <span class="text-[11px] text-slate-400">Opportunité et activité</span>
+          ${oppSelectorsHtml('bil', s.opportunity || '', s.activity || '', customActsFrom(sessions))}
+          <button onclick="saveActivity(${i})" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-xs font-semibold">Enregistrer</button>
+          <span id="activityStatus" class="text-[11px] text-slate-400"></span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+          <div class="md:col-span-3 relative h-56 md:h-64 bg-slate-950/50 rounded-xl p-2 border border-slate-800 flex flex-col items-center justify-center text-center">
+            <div class="text-7xl md:text-8xl font-black text-slate-600 leading-none select-none">?</div>
+            <div class="text-[11px] text-slate-500 mt-3">Pas de courbe : fréquence cardiaque non mesurée (session sans capteur)</div>
+          </div>
+          <div class="md:col-span-2 grid grid-cols-2 gap-2 content-start">
+            ${cell("Durée d'activité physique", fmtUnits(s.duration || 0), '#e2e8f0')}
+            ${cell('Intensité', '?')}
+            ${cell('APMV', '?', ZONES[2].color)}
+            ${cell('Fréquence cardiaque', 'non mesurée')}
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-500 leading-snug">Session déclarée, sans capteur : sa durée compte dans le volume d'activité physique du jour (Mon suivi), mais pas dans l'APMV, car l'intensité n'a pas été mesurée.</p>`;
+      el.classList.remove('hidden');
+    }
+
     async function deleteSession(i) {
       const s = sessions[i];
       if (!s) return;
@@ -1351,6 +1409,13 @@
     function buildDays() {
       const days = {};
       sessions.forEach((s, idx) => {
+        if (isManual(s)) {   // sans capteur : toute la durée le jour du début, intensité inconnue
+          const key = dayKey(new Date(s.t0));
+          if (!days[key]) days[key] = { z: [0, 0, 0, 0, 0], sessions: [], age: s.age };
+          days[key].unknown = (days[key].unknown || 0) + Math.max(0, Math.round(s.duration || 0));
+          days[key].sessions.push(idx);
+          return;
+        }
         const th = sessionTh(s);
         const touched = new Set();
         let d = null, key = '', nextMidnight = -Infinity;
@@ -1371,7 +1436,8 @@
         x.moderate = x.z[2];
         x.vigorous = x.z[3] + x.z[4];
         x.apmv = x.moderate + x.vigorous;
-        x.totalAp = x.light + x.apmv;
+        x.unknown = x.unknown || 0;                    // sessions sans capteur : intensité inconnue
+        x.totalAp = x.light + x.apmv + x.unknown;      // volume d'AP : compte aussi les sessions sans capteur
         x.target = recoTargetSec();   // âge actuel du profil (et non l'âge enregistré dans chaque session)
         x.status = x.totalAp <= 0 ? 'none'
           : x.apmv >= x.target ? 'gold'
@@ -1434,9 +1500,9 @@
           const has = x.status !== 'none';
           // Présentation C : case teintée de la couleur de la médaille, médaille en coin
           return `<button onclick="selectDay('${x.key}')" title="${esc(st.label)}"
-              class="relative aspect-square rounded-lg flex flex-col items-center justify-center ${sel} ${has ? 'text-slate-50' : 'text-slate-500'}"
+              class="relative aspect-square rounded-lg flex flex-col items-center justify-center ${has ? 'pt-3 sm:pt-0' : ''} ${sel} ${has ? 'text-slate-50' : 'text-slate-500'}"
               style="background:${has ? `linear-gradient(160deg, ${st.fill}55, ${st.fill}18)` : 'rgba(15,23,42,.7)'};border:1.5px solid ${has ? st.fill : '#1e293b'}">
-              ${has ? `<span class="absolute leading-none" style="top:1px;right:1px">${medalSvg(x.status, 11)}</span>` : ''}
+              ${has ? `<span class="absolute leading-none" style="top:2px;right:2px;width:min(20px, 34%)">${medalSvg(x.status, 20).replace('width="20" height="20"', 'width="100%" height="100%"')}</span>` : ''}
               <span class="text-[13px] font-bold leading-none mt-1">${x.date.getDate()}</span>
               <span class="text-[9px] leading-none mt-0.5 whitespace-nowrap" style="opacity:.85">${x.data ? `${totalAp}'/${apmv}'` : ''}</span>
             </button>`;
@@ -1474,7 +1540,7 @@
       if (!x) {
         el.innerHTML = `<div class="mt-2 p-3 rounded-xl border border-slate-800 bg-slate-900/60 text-xs">
           <div class="font-semibold capitalize">${title}</div>
-          <div class="mt-1" style="color:${DAY_STATUS.none.accent}">${DAY_STATUS.none.label}</div></div>`;
+          <div class="mt-1" style="color:${DAY_STATUS.none.accent}">${DAY_STATUS.none.name}</div></div>`;
         return;
       }
       const st = DAY_STATUS[x.status];
@@ -1484,19 +1550,20 @@
       const links = x.sessions.map(i => {
         const t = new Date(sessions[i].t0);
         return `<button onclick="setView('sessions'); showBilan(${i}); document.getElementById('bilan').scrollIntoView({behavior:'smooth'})"
-          class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-[11px]">Session à ${hourTxt(t)}${sessionTypeText(sessions[i]) ? ' (' + esc(sessionTypeText(sessions[i])) + ')' : ''}</button>`;
+          class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-[11px]">Session à ${hourTxt(t)}${sessionTypeText(sessions[i]) ? ' (' + esc(sessionTypeText(sessions[i])) + ')' : ''}${isManual(sessions[i]) ? ' · sans capteur' : ''}</button>`;
       }).join(' ');
       el.innerHTML = `
         <div class="mt-2 p-3 rounded-xl border border-slate-800 bg-slate-900/60 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="font-semibold text-sm capitalize">${title}</div>
-            <div class="text-[11px] font-semibold inline-flex items-center gap-1.5" style="color:${st.accent}">${medalSvg(x.status, 22)}<span>${st.label}</span></div>
+            <div class="text-[11px] font-semibold inline-flex items-center gap-1.5" style="color:${st.accent}">${medalSvg(x.status, 22)}<span>${st.name}</span></div>
           </div>
-          <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
+          <div class="grid grid-cols-2 ${x.unknown ? "md:grid-cols-6" : "md:grid-cols-5"} gap-2">
             ${cell("Durée totale d'AP", x.totalAp, '#e2e8f0')}
             ${cell('Intensité faible', x.light, ZONES[1].color)}
             ${cell('Intensité modérée', x.moderate, ZONES[2].color)}
             ${cell('Forte et très forte intensité', x.vigorous, ZONES[3].color)}
+            ${x.unknown ? cell('Intensité ? (sans capteur)', x.unknown, '#94a3b8') : ''}
             <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
               <div class="text-[10px] text-slate-400">Sessions</div><div class="font-mono font-bold text-sm">${x.sessions.length}</div></div>
           </div>
@@ -1689,6 +1756,77 @@
     function importStatus(m) { document.getElementById('importStatus').textContent = m || ''; }
     function setBusy(b) { busy = b; ['readBtn', 'saveBtn'].forEach(id => { document.getElementById(id).disabled = b; }); }
     function sensorIdFromName(n) { const m = (n || '').toUpperCase().replace(/O/g, '0').match(/([0-9A-F]{8})/); return m ? m[1] : ''; }
+
+    // ===== Session sans capteur (réservée à l'enseignant pour l'instant) =====
+    // L'enseignant connecté dans l'appli prof est reconnu ici (même adresse) : il peut ajouter une session déclarée,
+    // sans fréquence cardiaque (durée connue, intensité inconnue).
+    let isTeacherHere = false;
+    function detectTeacher() {
+      if (!window.firebase || !firebase.auth) return;
+      firebase.auth().onAuthStateChanged(async user => {
+        isTeacherHere = false;
+        if (user) { try { isTeacherHere = (await db.collection('teachers').doc(user.uid).get()).exists; } catch (e) { console.warn('Enseignant non reconnu', e); } }
+        const b = document.getElementById('manualBtn');
+        if (b) b.classList.toggle('hidden', !isTeacherHere);
+      });
+    }
+
+    function openManual() {
+      if (!isTeacherHere) return;
+      const now = new Date();
+      const p2 = n => String(n).padStart(2, '0');
+      const inp = 'bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-polar-500';
+      document.getElementById('manualBody').innerHTML = `
+        <div class="font-bold text-sm">Ajouter une session sans capteur</div>
+        <p class="text-[11px] text-slate-400 leading-snug">Session déclarée : la durée compte dans le volume d'activité physique du jour, l'intensité reste inconnue (« ? ») et ne compte pas dans l'APMV.</p>
+        <div class="flex flex-wrap items-center gap-2">${oppSelectorsHtml('man', '', '', customActsFrom(sessions))}</div>
+        <div class="grid grid-cols-2 gap-2 text-[11px] text-slate-400">
+          <label>Date<input id="manDate" type="date" value="${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}" class="${inp} w-full mt-1"></label>
+          <label>Heure de début<input id="manTime" type="time" value="${p2(now.getHours())}:${p2(now.getMinutes())}" class="${inp} w-full mt-1"></label>
+        </div>
+        <div class="text-[11px] text-slate-400">Durée
+          <div class="flex items-center gap-2 mt-1">
+            <input id="manH" type="number" min="0" max="23" value="0" class="${inp} w-16"> h
+            <input id="manM" type="number" min="0" max="59" value="30" class="${inp} w-16"> min
+          </div>
+        </div>
+        <p id="manErr" class="text-[11px] text-rose-300"></p>
+        <div class="flex justify-end gap-2">
+          <button onclick="document.getElementById('manualModal').classList.add('hidden')" class="px-3 py-2 bg-slate-800 rounded-lg text-xs">Annuler</button>
+          <button id="manSave" onclick="saveManual()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold">Enregistrer la session</button>
+        </div>`;
+      document.getElementById('manualModal').classList.remove('hidden');
+    }
+
+    async function saveManual() {
+      const err = m => { document.getElementById('manErr').textContent = m; };
+      const v = readOpp('man');
+      if (!v.complete) return err("Choisissez l'opportunité puis l'activité.");
+      const date = document.getElementById('manDate').value, time = document.getElementById('manTime').value;
+      if (!date || !time) return err('Indiquez la date et l\'heure de début.');
+      const duration = (parseInt(document.getElementById('manH').value, 10) || 0) * 3600 + (parseInt(document.getElementById('manM').value, 10) || 0) * 60;
+      if (!(duration > 0 && duration <= 24 * 3600)) return err('Indiquez une durée (entre 1 min et 24 h).');
+      const t0 = new Date(`${date}T${time}:00`).getTime();
+      if (!Number.isFinite(t0)) return err('Date ou heure invalide.');
+      const id = `m${t0}`;
+      document.getElementById('manSave').disabled = true;
+      try {
+        await db.collection('profiles').doc(code).collection('sessions').doc(id).set({
+          num: profile.num, sensorId: profile.sensorId || '', t0, hr: [], manual: true, duration,
+          opportunity: v.opportunity, activity: v.activity,
+          age: profile.age || 21, fcRest: effectiveRest(profile) || 0, fcMax: effectiveFcMax(profile),
+          source: 'manuel', by: 'enseignant', savedAt: Date.now()
+        });
+        document.getElementById('manualModal').classList.add('hidden');
+        window.__openSessionId = id;
+        setView('sessions');
+        await loadSessions();
+        studentToast(`✓ Session sans capteur ajoutée (${fmtUnits(duration)}).`);
+      } catch (e) {
+        document.getElementById('manSave').disabled = false;
+        err('Enregistrement impossible : ' + (e.code || e.message) + (e.code === 'permission-denied' ? " (vous devez être connecté à la base dans l'appli prof)" : ''));
+      }
+    }
 
     // Message éphémère en bas de l'écran
     function studentToast(msg) {
