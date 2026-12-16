@@ -460,7 +460,7 @@
             <div class="absolute left-0 right-0 pl-2 border-l-2 ${p.sec ? '' : 'opacity-40'}" style="top:${y}px;transform:translateY(-50%);border-color:${p.color}">
               <div class="text-[11px] leading-tight ${p.strong ? 'font-semibold text-slate-100' : 'text-slate-300'}">${p.label}</div>
               <div class="font-bold text-[13px] sm:text-sm leading-tight whitespace-nowrap" style="color:${p.color === C.sed ? '#94a3b8' : p.color}">${fmtUnits(p.sec)}</div>
-              <div class="text-[11px] text-slate-300 leading-tight">${pct(p.sec, of)} %</div>
+              <div class="text-[11px] text-slate-300 leading-tight">${pctTxt(p.sec, of)}</div>
               ${p.detail ? `<div class="text-[9px] text-slate-500 leading-snug">${p.detail}</div>` : ''}
             </div>`;
         return `
@@ -506,7 +506,7 @@
         <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800 text-center">
           <div class="text-[10px] font-medium" style="color:${z.color}">Z${k + 1} ${z.label}</div>
           <div class="font-bold text-sm whitespace-nowrap">${fmtUnits(r.z[k])}</div>
-          <div class="text-[10px] text-slate-400">${r.total ? Math.round(r.z[k] / r.total * 100) : 0}%</div>
+          <div class="text-[10px] text-slate-400">${pctTxt(r.z[k], r.total)}</div>
         </div>`).join('');
       const el = document.getElementById('bilan');
       el.innerHTML = `
@@ -529,7 +529,7 @@
           </div>
         </div>
         <div>
-          <div class="text-[11px] text-slate-400 mb-2">Temps cumulé et pourcentage dans chaque seuil d'intensité d'activité physique</div>
+          <div class="text-[11px] text-slate-400 mb-2">Temps cumulé et pourcentage de la durée de session dans chaque seuil d'intensité d'activité physique</div>
           <div class="grid grid-cols-2 md:grid-cols-5 gap-2">${zoneCells}</div>
         </div>`;
       el.classList.remove('hidden');
@@ -1336,6 +1336,12 @@
       if (h) return `${h} h ${p(m)} min${sec}`;
       if (m) return `${m} min${sec}`;
       return `${x} s`;
+    }
+    // Pourcentage affiché : « < 1 % » quand une durée existe mais pèse moins de 1 % (évite un « 0 % » trompeur)
+    function pctTxt(sec, of) {
+      if (!of || !sec) return '0 %';
+      const v = Math.round(sec / of * 100);
+      return v === 0 ? '< 1 %' : `${v} %`;
     }
     function minTxt(sec) { return fmtUnits(sec); }   // même format exact que les bilans (plus d'arrondi à la minute)
 

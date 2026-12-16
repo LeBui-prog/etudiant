@@ -275,7 +275,7 @@
             <span>Bilan de session STAPS</span>
             <span id="sessionTotalDuration" style="margin-left:3rem" class="hidden text-xs font-mono font-semibold bg-slate-800 border border-slate-700 text-slate-100 px-2.5 py-1 rounded-lg"></span>
           </h3>
-          <p class="text-xs text-slate-400">Temps cumulé et pourcentage dans chaque seuil d'intensité d'activité physique</p>
+          <p class="text-xs text-slate-400">Temps cumulé et pourcentage de la durée de session dans chaque seuil d'intensité d'activité physique</p>
         </div>
 
         <div class="flex items-center space-x-2">
@@ -620,6 +620,12 @@
     function fmtDur(s) { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; }
 
     // Durées affichées avec unités, exactes à la seconde : « 32 s », « 12 min 05 s », « 1 h 14 min 19 s »
+    // Pourcentage affiché : « < 1 % » quand une durée existe mais pèse moins de 1 % (évite un « 0 % » trompeur)
+    function pctTxt(sec, of) {
+      if (!of || !sec) return '0 %';
+      const v = Math.round(sec / of * 100);
+      return v === 0 ? '< 1 %' : `${v} %`;
+    }
     function fmtUnits(s) {
       s = Math.max(0, Math.round(s || 0));
       const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60, p = n => String(n).padStart(2, '0');
@@ -1860,7 +1866,7 @@
             <div class="absolute left-0 right-0 pl-2 border-l-2 ${p.sec ? '' : 'opacity-40'}" style="top:${y}px;transform:translateY(-50%);border-color:${p.color}">
               <div class="text-[11px] leading-tight ${p.strong ? 'font-semibold text-slate-100' : 'text-slate-300'}">${p.label}</div>
               <div class="font-bold text-[13px] sm:text-sm leading-tight whitespace-nowrap" style="color:${p.color === C.sed ? '#94a3b8' : p.color}">${fmt(p.sec)}</div>
-              <div class="text-[11px] text-slate-300 leading-tight">${pct(p.sec, of)} %</div>
+              <div class="text-[11px] text-slate-300 leading-tight">${pctTxt(p.sec, of)}</div>
             </div>`;
         return `
           <div class="min-w-0">
@@ -1943,7 +1949,7 @@
         const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '--';
         const maxHr = hrs.length ? Math.max(...hrs) : '--';
 
-        const formatZone = (seconds) => `${fmtUnits(seconds)} (${Math.round((seconds / totalSeconds) * 100)}%)`;
+        const formatZone = (seconds) => `${fmtUnits(seconds)} (${pctTxt(seconds, totalSeconds)})`;
 
         const tr = document.createElement('tr');
         tr.className = 'border-b border-slate-800/60 hover:bg-slate-900/40';
@@ -3818,7 +3824,7 @@
         const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '';
         const maxHr = hrs.length ? Math.max(...hrs) : '';
 
-        const formatZone = (seconds) => `"${fmtDur(seconds)} (${Math.round((seconds / totalSeconds) * 100)}%)"`;
+        const formatZone = (seconds) => `"${fmtDur(seconds)} (${pctTxt(seconds, totalSeconds)})"`;
 
         const row = [
           student.studentNumber,
