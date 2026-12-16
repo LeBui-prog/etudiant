@@ -410,8 +410,16 @@
       if (cur) { const dy = cur.getBoundingClientRect().top - el.getBoundingClientRect().top; if (dy < 0 || dy > el.clientHeight - cur.offsetHeight) el.scrollTop += dy - 8; }
     }
 
+    // Paramètres d'une session : âge et FC max du profil ACTUEL (sessions passées recalculées si l'âge change),
+    // FC de repos enregistrée avec la session (état du moment).
+    function sessionTh(s) {
+      const age = (profile && profile.age) || s.age || 21;
+      const fcMax = profile && profile.fcMaxMeasured > 0 ? profile.fcMaxMeasured : fcMaxGellish(age);
+      return { age, ...thresholds(age, s.fcRest, fcMax) };
+    }
+
     function summarize(s) {
-      const th = thresholds(s.age, s.fcRest, s.fcMax);
+      const th = sessionTh(s);
       const z = [0, 0, 0, 0, 0];
       const vals = [];
       (s.hr || []).forEach(v => { if (v == null) return; vals.push(v); z[zoneIndex(th.t, v)]++; });
@@ -504,7 +512,7 @@
       el.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div><h2 class="font-bold">Bilan de session${sessionTypeText(s) ? ` <span class="text-polar-400">(${esc(sessionTypeText(s))})</span>` : ''}</h2><p class="text-[11px] text-slate-400">${d.toLocaleDateString('fr-FR')} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · durée ${fmtLong(r.total)}</p></div>
-          <div class="text-[11px] text-slate-400 text-right">Âge ${esc(s.age)} ans · FC max ${r.th.fcMax} · FC repos ${esc(s.fcRest || '--')} · FC moy ${r.avg} / max ${r.max} bpm
+          <div class="text-[11px] text-slate-400 text-right">Âge ${esc(r.th.age)} ans · FC max ${r.th.fcMax} · FC repos ${esc(s.fcRest || '--')} · FC moy ${r.avg} / max ${r.max} bpm
             <div class="mt-1.5"><button onclick="deleteSession(${i})" class="px-2.5 py-1 bg-slate-800 hover:bg-rose-900/60 border border-slate-700 hover:border-rose-500/40 text-rose-300 rounded-lg text-[11px] font-semibold">🗑 Supprimer cette session</button></div>
           </div>
         </div>
@@ -1306,7 +1314,7 @@
     function buildDays() {
       const days = {};
       sessions.forEach((s, idx) => {
-        const th = thresholds(s.age, s.fcRest, s.fcMax);
+        const th = sessionTh(s);
         const touched = new Set();
         let d = null, key = '', nextMidnight = -Infinity;
         (s.hr || []).forEach((v, i) => {

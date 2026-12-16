@@ -1,0 +1,1498 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STAPS REIMS POLAR MONITOR</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            polar: {
+              50: '#fff1f2',
+              100: '#ffe4e6',
+              500: '#f43f5e',
+              600: '#e11d48',
+              700: '#be123c',
+              800: '#9f1239',
+              900: '#881337',
+              950: '#4c0519'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .glass-card {
+      background: rgba(30, 41, 59, 0.7);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.05);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-polar-600 selection:text-white">
+
+  <header class="bg-slate-900/90 border-b border-slate-800 sticky top-0 z-40 px-4 py-2.5 flex items-center justify-between">
+    <div class="flex items-center space-x-3">
+      <div class="bg-polar-600 p-2 rounded-lg text-white font-black tracking-wider flex items-center shadow-lg shadow-polar-600/30">
+        <i data-lucide="activity" class="w-5 h-5 mr-2"></i>
+        <span class="text-sm md:text-base">STAPS REIMS POLAR MONITOR</span>
+      </div>
+    </div>
+
+    <div class="flex items-center space-x-2">
+      <div id="sessionTimerDisplay" class="hidden items-center space-x-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-mono">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span id="timerText" class="font-bold text-slate-200">00:00</span>
+        <span id="sessionPhaseBadge" class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">Session</span>
+      </div>
+
+      <button onclick="openConnectModal('mapping')" class="flex items-center space-x-1.5 bg-polar-600 hover:bg-polar-500 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow transition shadow-polar-600/20">
+        <i data-lucide="link-2" class="w-3.5 h-3.5"></i>
+        <span>Gestion Capteurs & Mappage</span>
+      </button>
+
+      <button onclick="resetEntireSession()" title="Réinitialiser la session et déconnecter tout" class="flex items-center justify-center bg-slate-800 hover:bg-rose-900/40 text-slate-300 hover:text-rose-400 p-1.5 rounded-lg border border-slate-700 hover:border-rose-500/30 transition">
+        <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </header>
+
+  <main class="flex-1 p-3 md:p-6 max-w-7xl mx-auto w-full space-y-6">
+    <div class="glass-panel p-4 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-4 border border-slate-800 shadow-xl">
+      <div class="flex items-center space-x-4 w-full md:w-auto">
+        <div class="bg-polar-600/20 p-3 rounded-xl border border-polar-500/30 text-polar-500">
+          <i data-lucide="heart-pulse" class="w-6 h-6 animate-pulse"></i>
+        </div>
+        <div>
+          <h2 class="font-bold text-base text-slate-100">Moniteur Fréquence Cardiaque Multi-Capteurs</h2>
+          <p class="text-xs text-slate-400">Suivi en direct, calcul Karvonen et analyse des zones d'intensité STAPS</p>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-2 w-full md:w-auto justify-end">
+        <button id="mainSessionActionButton" onclick="handleMainSessionAction()" class="flex-1 md:flex-initial flex items-center justify-center space-x-2 bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold shadow-lg shadow-emerald-900/40 transition">
+          <i data-lucide="play" class="w-4 h-4"></i>
+          <span id="mainSessionActionText">Démarrer une session</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-4 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-sm text-slate-200 flex items-center space-x-2">
+            <i data-lucide="users" class="w-4 h-4 text-polar-500"></i>
+            <span>Étudiants Connectés (<span id="connectedCount">0</span>)</span>
+          </h3>
+
+          <div class="flex items-center space-x-1.5">
+            <button onclick="openConnectModal('mapping')" class="text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 px-2.5 py-1 rounded-lg border border-slate-700 flex items-center space-x-1 transition">
+              <i data-lucide="table" class="w-3.5 h-3.5"></i>
+              <span>Table Mappage</span>
+            </button>
+
+            <button onclick="openConnectModal('connect')" class="text-xs bg-polar-600 hover:bg-polar-500 text-white px-2.5 py-1 rounded-lg flex items-center space-x-1 transition">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>Appairer</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="studentsGrid" class="space-y-3 max-h-[600px] overflow-y-auto pr-1"></div>
+      </div>
+
+      <div class="lg:col-span-8 space-y-4">
+        <div class="glass-panel p-4 md:p-5 rounded-2xl border border-slate-800 shadow-xl space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div class="flex items-center space-x-3">
+              <span id="activeStudentBadge" class="bg-polar-600/20 text-polar-400 font-mono font-bold text-xs px-2.5 py-1 rounded-lg border border-polar-500/30">Étudiant n° --</span>
+              <h4 id="activeStudentTitle" class="font-bold text-sm text-slate-100">Aucun étudiant sélectionné</h4>
+            </div>
+
+            <div class="text-right font-mono">
+              <span id="activeStudentCurrentHr" class="text-xl md:text-2xl font-black text-polar-500">--</span>
+              <span class="text-[10px] text-slate-400 block">BPM Actuel</span>
+            </div>
+          </div>
+
+          <div class="relative w-full h-64 md:h-80 bg-slate-950/50 rounded-xl p-2 border border-slate-800/80">
+            <canvas id="liveStudentChart"></canvas>
+          </div>
+
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-2 pt-2 text-center text-xs">
+            <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
+              <div class="text-[10px] text-slate-400 font-medium">Z1 Sédentaire</div>
+              <div id="zoneBoundZ1" class="font-bold font-mono text-slate-300 text-sm">--</div>
+            </div>
+            <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
+              <div class="text-[10px] text-blue-400 font-medium">Z2 Faible</div>
+              <div id="zoneBoundZ2" class="font-bold font-mono text-blue-300 text-sm">--</div>
+            </div>
+            <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
+              <div class="text-[10px] text-emerald-400 font-medium">Z3 Modérée</div>
+              <div id="zoneBoundZ3" class="font-bold font-mono text-emerald-300 text-sm">--</div>
+            </div>
+            <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
+              <div class="text-[10px] text-amber-400 font-medium">Z4 Élevée</div>
+              <div id="zoneBoundZ4" class="font-bold font-mono text-amber-300 text-sm">--</div>
+            </div>
+            <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800 col-span-2 md:col-span-1">
+              <div class="text-[10px] text-rose-400 font-medium">Z5 Max</div>
+              <div id="zoneBoundZ5" class="font-bold font-mono text-rose-300 text-sm">--</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-panel p-4 rounded-2xl border border-slate-800 grid grid-cols-3 gap-3 text-center text-xs">
+          <div class="bg-slate-900/60 p-2.5 rounded-xl border border-slate-800/80">
+            <span class="text-[10px] text-slate-400 block">FC Maximale Théorique</span>
+            <span id="physioFcMax" class="font-bold font-mono text-slate-200 text-sm">-- bpm</span>
+          </div>
+          <div class="bg-slate-900/60 p-2.5 rounded-xl border border-slate-800/80">
+            <span class="text-[10px] text-slate-400 block">FC Repos</span>
+            <span id="physioFcRest" class="font-bold font-mono text-slate-200 text-sm">-- bpm</span>
+          </div>
+          <div class="bg-slate-900/60 p-2.5 rounded-xl border border-slate-800/80">
+            <span class="text-[10px] text-slate-400 block">Réserve Fréquence (FCR)</span>
+            <span id="physioFcr" class="font-bold font-mono text-polar-400 text-sm">-- bpm</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="sessionSummarySection" class="hidden glass-panel p-5 md:p-6 rounded-2xl border border-slate-800 shadow-2xl space-y-6">
+      <div class="flex flex-col md:flex-row items-start md:items-center justify-between border-b border-slate-800 pb-4 gap-3">
+        <div>
+          <h3 class="font-bold text-lg text-slate-100 flex items-center space-x-2">
+            <i data-lucide="file-spreadsheet" class="w-5 h-5 text-polar-500"></i>
+            <span>Bilan Complet de Séance STAPS</span>
+          </h3>
+          <p class="text-xs text-slate-400">Temps cumulé et pourcentage dans chaque zone Karvonen pour l'ensemble des étudiants</p>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <button onclick="exportCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2 rounded-xl text-xs font-semibold shadow transition flex items-center space-x-1.5">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Exporter CSV</span>
+          </button>
+          <button onclick="exportPDF()" class="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-2 rounded-xl text-xs font-semibold shadow transition flex items-center space-x-1.5">
+            <i data-lucide="file-text" class="w-4 h-4"></i>
+            <span>Exporter PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto rounded-xl border border-slate-800">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-900 text-[10px] text-slate-400 uppercase tracking-wider">
+            <tr>
+              <th class="p-3">Étudiant / Capteur</th>
+              <th class="p-3">Nom</th>
+              <th class="p-3">Âge / FC Max</th>
+              <th class="p-3">Repos / FCR</th>
+              <th class="p-3">Z1 (Sédentaire)</th>
+              <th class="p-3">Z2 (Faible)</th>
+              <th class="p-3">Z3 (Modérée)</th>
+              <th class="p-3">Z4 (Élevée)</th>
+              <th class="p-3">Z5 (Très Élevée)</th>
+              <th class="p-3">Moy / Max</th>
+            </tr>
+          </thead>
+          <tbody id="summaryTableBody" class="divide-y divide-slate-800/60 bg-slate-950/40"></tbody>
+        </table>
+      </div>
+
+      <div class="space-y-3 pt-2">
+        <h4 class="font-bold text-sm text-slate-200 flex items-center space-x-2">
+          <i data-lucide="line-chart" class="w-4 h-4 text-blue-400"></i>
+          <span>Courbes Individuelles de Fréquence Cardiaque</span>
+        </h4>
+        <div id="individualSummaryChartsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </div>
+    </div>
+  </main>
+
+  <div id="connectModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="glass-panel p-6 rounded-2xl max-w-lg w-full space-y-4 border border-slate-700 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
+          <i data-lucide="bluetooth" class="w-5 h-5 text-polar-500"></i>
+          <span>Gestion des Capteurs & Mappage</span>
+        </h3>
+        <button onclick="closeConnectModal()" class="text-slate-400 hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="flex space-x-2 border-b border-slate-800 pb-2 text-xs font-semibold">
+        <button id="tabConnectBtn" onclick="switchModalTab('connect')" class="px-3 py-1.5 rounded-lg bg-polar-600 text-white transition">Connexion Bluetooth</button>
+        <button id="tabMappingBtn" onclick="switchModalTab('mapping')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition">Table d'Association (Mappage)</button>
+      </div>
+
+      <div id="modalTabConnect" class="space-y-4 text-xs">
+        <div class="bg-slate-900/80 p-4 rounded-xl border border-slate-800 space-y-3 text-center">
+          <div class="bg-polar-600/20 p-3 rounded-full w-12 h-12 flex items-center justify-center mx-auto text-polar-500">
+            <i data-lucide="bluetooth-searching" class="w-6 h-6 animate-pulse"></i>
+          </div>
+          <div>
+            <h4 class="font-bold text-slate-100 text-sm">Appairer un capteur Polar Verity Sense / H10</h4>
+            <p class="text-slate-400 text-[11px] mt-1">Activez le Bluetooth. L'application identifie automatiquement l'ID du capteur et lui attribue le numéro d'étudiant selon la table d'association.</p>
+          </div>
+          <button onclick="connectPolarSensor()" class="w-full py-2.5 bg-polar-600 hover:bg-polar-500 text-white font-semibold rounded-xl shadow transition flex items-center justify-center space-x-2">
+            <i data-lucide="scan" class="w-4 h-4"></i>
+            <span>Rechercher & Connecter un Capteur Bluetooth</span>
+          </button>
+        </div>
+
+        <div class="border-t border-slate-800 pt-3 space-y-2">
+          <span class="font-semibold text-slate-300 block">Simuler un capteur (Mode Test) :</span>
+          <div class="flex items-center space-x-2">
+            <input type="number" id="simStudentNum" placeholder="N° Étudiant" min="1" max="99" class="w-28 bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono">
+            <button onclick="addSimulatedStudent()" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-lg border border-slate-700 transition flex items-center justify-center space-x-1">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span>Ajouter Étudiant Virtuel (Simulation)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="modalTabMapping" class="space-y-3 text-xs hidden">
+        <div class="bg-slate-900/80 p-3 rounded-xl border border-slate-800 space-y-2">
+          <span class="font-semibold text-slate-300 block">Ajouter ou modifier une correspondance ID Capteur ➔ N° Étudiant :</span>
+          <div class="grid grid-cols-12 gap-2">
+            <input type="text" id="newMappingSensorId" placeholder="ID (ex: 0D22EC34)" class="col-span-6 bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 uppercase font-mono focus:outline-none focus:border-amber-400">
+            <input type="number" id="newMappingStudentNum" placeholder="N° Étudiant" min="1" max="99" class="col-span-4 bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono focus:outline-none focus:border-amber-400">
+            <button onclick="addMappingEntry()" class="col-span-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg transition flex items-center justify-center" title="Enregistrer l'association">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-1">
+          <span class="text-[11px] text-slate-400">Associations sauvegardées automatiquement</span>
+          <button onclick="resetDefaultMappings()" class="text-[11px] text-amber-400 hover:text-amber-300 underline font-mono">
+            Réinitialiser associations STAPS
+          </button>
+        </div>
+
+        <div class="max-h-56 overflow-y-auto rounded-lg border border-slate-800">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-slate-900 sticky top-0 text-[10px] text-slate-400 uppercase">
+              <tr>
+                <th class="p-2">ID Capteur</th>
+                <th class="p-2">N° Étudiant</th>
+                <th class="p-2 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="mappingTableBody" class="divide-y divide-slate-800/60 bg-slate-950/30"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end pt-2 border-t border-slate-800">
+        <button onclick="closeConnectModal()" class="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition">Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="editStudentModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="glass-panel p-6 rounded-2xl max-w-md w-full space-y-4 border border-slate-700 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
+          <i data-lucide="user-cog" class="w-5 h-5 text-polar-500"></i>
+          <span>Édition Profil Étudiant</span>
+        </h3>
+        <button onclick="closeEditStudentModal()" class="text-slate-400 hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <input type="hidden" id="editStudentTargetId">
+
+      <div class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">N° Étudiant :</label>
+            <input type="number" id="editStudentNum" min="1" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono focus:outline-none focus:border-polar-500">
+          </div>
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">ID Capteur :</label>
+            <input type="text" id="editSensorId" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono uppercase focus:outline-none focus:border-polar-500">
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-medium text-slate-300 mb-1">Nom / Prénom :</label>
+          <input type="text" id="editStudentName" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 focus:outline-none focus:border-polar-500">
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">Âge :</label>
+            <input type="number" id="editStudentAge" min="10" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 focus:outline-none focus:border-polar-500">
+          </div>
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">FC Repos :</label>
+            <input type="number" id="editStudentRest" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 focus:outline-none focus:border-polar-500">
+          </div>
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">FC Max :</label>
+            <input type="number" id="editStudentMax" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 focus:outline-none focus:border-polar-500">
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-3 border-t border-slate-800">
+        <button onclick="disconnectCurrentStudent()" class="px-3 py-2 bg-rose-900/40 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 rounded-lg text-xs font-semibold transition flex items-center space-x-1">
+          <i data-lucide="unlink" class="w-3.5 h-3.5"></i>
+          <span>Déconnecter</span>
+        </button>
+
+        <div class="flex items-center space-x-2">
+          <button onclick="closeEditStudentModal()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition">Annuler</button>
+          <button onclick="saveStudentEdits()" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold shadow transition">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const ZONES = [
+      { name: 'Z1', color: '#94a3b8' },
+      { name: 'Z2', color: '#3b82f6' },
+      { name: 'Z3', color: '#10b981' },
+      { name: 'Z4', color: '#f59e0b' },
+      { name: 'Z5', color: '#f43f5e' }
+    ];
+
+    const STUDENT_COLORS = [
+      '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6',
+      '#06b6d4', '#f97316', '#14b8a6', '#a855f7', '#6366f1'
+    ];
+
+    const DEFAULT_MAPPINGS = {
+      '0D22EC34': 2,
+      '0D23C134': 3,
+      '0D22F43F': 4,
+      '0D230B3A': 7,
+      '0D22D63B': 8,
+      '0D22F631': 9,
+      '0D232035': 10
+    };
+
+    const LOCAL_STORAGE_KEY = 'staps_polar_sensor_mapping_v2';
+
+    const state = {
+      students: [],
+      activeStudentId: null,
+      sessionPhase: 'INACTIVE',
+      sessionSeconds: 0,
+      sensorMapping: loadStoredMappings()
+    };
+
+    let liveChartInstance = null;
+    let summaryCharts = {};
+    let preSessionIntervals = {};
+
+    function loadStoredMappings() {
+      try {
+        const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Object.keys(parsed).length > 0) return parsed;
+        }
+      } catch (e) {
+        console.warn("Impossible de charger les associations locales", e);
+      }
+      return { ...DEFAULT_MAPPINGS };
+    }
+
+    function saveStoredMappings() {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state.sensorMapping));
+      } catch (e) {
+        console.warn("Impossible de sauvegarder les associations locales", e);
+      }
+    }
+
+    function formatDuration(totalSeconds) {
+      const mins = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+      const secs = (totalSeconds % 60).toString().padStart(2, '0');
+      return `${mins}:${secs}`;
+    }
+
+    function showToast(message, type = 'info') {
+      const toast = document.createElement('div');
+      let bg = 'bg-slate-900 border-slate-700 text-slate-100';
+      if (type === 'success') bg = 'bg-emerald-950 border-emerald-500/40 text-emerald-200';
+      if (type === 'error') bg = 'bg-rose-950 border-rose-500/40 text-rose-200';
+
+      toast.className = `fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl border shadow-xl text-xs font-medium transition flex items-center space-x-2 ${bg}`;
+      toast.innerHTML = `<span>${message}</span>`;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 3500);
+    }
+
+    function extractSensorId(rawName) {
+      if (!rawName) return 'INCONNU';
+
+      const clean = rawName.toUpperCase().trim();
+      const normalized = clean.replace(/O/g, '0');
+
+      for (const key of Object.keys(state.sensorMapping)) {
+        const normKey = key.toUpperCase().replace(/O/g, '0');
+        if (normalized.includes(normKey)) return normKey;
+      }
+
+      const match = clean.match(/([A-Z0-9]{8})/);
+      if (match) return match[1].replace(/O/g, '0');
+
+      return clean.replace(/[^A-Z0-9]/g, '').replace(/O/g, '0');
+    }
+
+    function getStudentNumberForSensor(sensorId) {
+      const cleanId = extractSensorId(sensorId);
+
+      if (state.sensorMapping[cleanId] !== undefined) return state.sensorMapping[cleanId];
+
+      for (const [key, num] of Object.entries(state.sensorMapping)) {
+        const normKey = key.toUpperCase().replace(/O/g, '0');
+        if (cleanId.includes(normKey)) return num;
+      }
+
+      const usedNumbers = state.students.map(s => s.studentNumber);
+      for (let i = 1; i <= 99; i++) {
+        if (!usedNumbers.includes(i)) return i;
+      }
+      return state.students.length + 1;
+    }
+
+    function registerMappingEntry(sensorId, studentNum) {
+      const cleanId = extractSensorId(sensorId);
+      const num = parseInt(studentNum, 10);
+
+      if (cleanId && !isNaN(num)) {
+        state.sensorMapping[cleanId] = num;
+        saveStoredMappings();
+        applyMappingsToExistingStudents();
+      }
+    }
+
+    function applyMappingsToExistingStudents() {
+      state.students.forEach(student => {
+        if (!student.sensorId) return;
+        const mappedNum = getStudentNumberForSensor(student.sensorId);
+        if (mappedNum && student.studentNumber !== mappedNum) {
+          student.studentNumber = mappedNum;
+          if (student.name.startsWith('Étudiant n°')) {
+            student.name = `Étudiant n°${mappedNum}`;
+          }
+        }
+      });
+
+      renderStudentsGrid();
+      if (state.activeStudentId) {
+        updateLiveChart();
+        updatePhysioFrame();
+      }
+    }
+
+    function resetDefaultMappings() {
+      state.sensorMapping = { ...DEFAULT_MAPPINGS };
+      saveStoredMappings();
+      renderMappingTable();
+      applyMappingsToExistingStudents();
+      showToast("Associations réinitialisées aux valeurs STAPS par défaut.", "info");
+    }
+
+    function openConnectModal(tab = 'connect') {
+      document.getElementById('connectModal').classList.remove('hidden');
+      switchModalTab(tab);
+    }
+
+    function closeConnectModal() {
+      document.getElementById('connectModal').classList.add('hidden');
+    }
+
+    function switchModalTab(tab) {
+      const connectBtn = document.getElementById('tabConnectBtn');
+      const mappingBtn = document.getElementById('tabMappingBtn');
+      const connectTab = document.getElementById('modalTabConnect');
+      const mappingTab = document.getElementById('modalTabMapping');
+
+      if (tab === 'connect') {
+        connectBtn.className = 'px-3 py-1.5 rounded-lg bg-polar-600 text-white transition font-semibold';
+        mappingBtn.className = 'px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition font-semibold';
+        connectTab.classList.remove('hidden');
+        mappingTab.classList.add('hidden');
+      } else {
+        mappingBtn.className = 'px-3 py-1.5 rounded-lg bg-polar-600 text-white transition font-semibold';
+        connectBtn.className = 'px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition font-semibold';
+        mappingTab.classList.remove('hidden');
+        connectTab.classList.add('hidden');
+        renderMappingTable();
+      }
+    }
+
+    function renderMappingTable() {
+      const tbody = document.getElementById('mappingTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      const entries = Object.entries(state.sensorMapping);
+
+      if (entries.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" class="p-3 text-center text-slate-500 italic">Aucune association enregistrée</td></tr>';
+        return;
+      }
+
+      entries.sort((a, b) => a[1] - b[1]).forEach(([sensorId, studentNum]) => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-900/60';
+        tr.innerHTML = `
+          <td class="p-2 font-mono font-bold text-amber-400">${sensorId}</td>
+          <td class="p-2 font-mono font-semibold text-slate-200">Étudiant n° ${studentNum}</td>
+          <td class="p-2 text-right">
+            <button onclick="removeMappingEntry('${sensorId}')" class="text-rose-400 hover:text-rose-300 p-1" title="Supprimer l'association">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      lucide.createIcons();
+    }
+
+    function addMappingEntry() {
+      const sensorInput = document.getElementById('newMappingSensorId');
+      const numInput = document.getElementById('newMappingStudentNum');
+      const rawSensorId = sensorInput.value.trim();
+      const num = parseInt(numInput.value, 10);
+
+      if (!rawSensorId || isNaN(num)) {
+        showToast("Veuillez saisir un ID capteur et un numéro d'étudiant valide.", "error");
+        return;
+      }
+
+      const cleanId = extractSensorId(rawSensorId);
+      registerMappingEntry(cleanId, num);
+      sensorInput.value = '';
+      numInput.value = '';
+      renderMappingTable();
+      showToast(`Association [${cleanId} ➔ Étudiant n°${num}] enregistrée.`, "success");
+    }
+
+    function removeMappingEntry(sensorId) {
+      delete state.sensorMapping[sensorId];
+      saveStoredMappings();
+      renderMappingTable();
+      applyMappingsToExistingStudents();
+      showToast("Association supprimée.", "info");
+    }
+
+    function calculateZones(student) {
+      const fcMax = student.fcMax || Math.round(207 - (0.7 * (student.age || 21)));
+      const fcRest = student.fcRest || 0;
+
+      student.fcMax = fcMax;
+      student.fcRest = fcRest;
+
+      if (fcRest <= 0) {
+        student.fcr = 0;
+        student.thresholds = null;
+        return;
+      }
+
+      const fcr = Math.max(10, fcMax - fcRest);
+      student.fcr = fcr;
+
+      student.thresholds = {
+        Z1: Math.round((fcr * 0.20) + fcRest),
+        Z2: Math.round((fcr * 0.40) + fcRest),
+        Z3: Math.round((fcr * 0.60) + fcRest),
+        Z4: Math.round((fcr * 0.85) + fcRest),
+        Z5: fcMax
+      };
+    }
+
+    function getKarvonenZone(student, hr) {
+      if (!student.thresholds || !student.fcRest || student.fcRest <= 0) {
+        return ZONES[0];
+      }
+
+      const t = student.thresholds;
+      if (hr < t.Z1) return ZONES[0];
+      if (hr < t.Z2) return ZONES[1];
+      if (hr < t.Z3) return ZONES[2];
+      if (hr < t.Z4) return ZONES[3];
+      return ZONES[4];
+    }
+
+    function updatePhysioFrame() {
+      const student = state.students.find(s => s.id === state.activeStudentId);
+
+      const fcMaxEl = document.getElementById('physioFcMax');
+      const fcRestEl = document.getElementById('physioFcRest');
+      const fcrEl = document.getElementById('physioFcr');
+
+      const z1El = document.getElementById('zoneBoundZ1');
+      const z2El = document.getElementById('zoneBoundZ2');
+      const z3El = document.getElementById('zoneBoundZ3');
+      const z4El = document.getElementById('zoneBoundZ4');
+      const z5El = document.getElementById('zoneBoundZ5');
+
+      if (!student) {
+        fcMaxEl.innerText = '-- bpm';
+        fcRestEl.innerText = '-- bpm';
+        fcrEl.innerText = '-- bpm';
+        z1El.innerText = '--';
+        z2El.innerText = '--';
+        z3El.innerText = '--';
+        z4El.innerText = '--';
+        z5El.innerText = '--';
+        return;
+      }
+
+      fcMaxEl.innerText = student.fcMax + ' bpm';
+
+      if (student.fcRest && student.fcRest > 0 && student.thresholds) {
+        fcRestEl.innerText = student.fcRest + ' bpm';
+        fcrEl.innerText = student.fcr + ' bpm';
+
+        const t = student.thresholds;
+        z1El.innerText = `< ${t.Z1} bpm`;
+        z2El.innerText = `${t.Z1} - ${t.Z2} bpm`;
+        z3El.innerText = `${t.Z2} - ${t.Z3} bpm`;
+        z4El.innerText = `${t.Z3} - ${t.Z4} bpm`;
+        z5El.innerText = `> ${t.Z4} bpm`;
+      } else {
+        fcRestEl.innerText = '-- bpm';
+        fcrEl.innerText = '-- bpm';
+        z1El.innerText = '--';
+        z2El.innerText = '--';
+        z3El.innerText = '--';
+        z4El.innerText = '--';
+        z5El.innerText = '--';
+      }
+    }
+
+    function renderStudentsGrid() {
+      const grid = document.getElementById('studentsGrid');
+      const countEl = document.getElementById('connectedCount');
+      if (!grid) return;
+
+      countEl.innerText = state.students.length;
+
+      if (!state.students.length) {
+        grid.innerHTML = `
+          <div class="glass-card p-6 rounded-2xl text-center space-y-3 text-slate-500">
+            <i data-lucide="bluetooth-off" class="w-8 h-8 mx-auto stroke-1 text-slate-600"></i>
+            <p class="text-xs">Aucun capteur connecté. Cliquez sur le bouton "Appairer".</p>
+          </div>
+        `;
+        lucide.createIcons();
+        return;
+      }
+
+      grid.innerHTML = '';
+      const sorted = [...state.students].sort((a, b) => a.studentNumber - b.studentNumber);
+
+      sorted.forEach((student, index) => {
+        const color = STUDENT_COLORS[index % STUDENT_COLORS.length];
+        const isActive = student.id === state.activeStudentId;
+
+        const card = document.createElement('div');
+        card.className = `glass-card p-3.5 rounded-2xl border cursor-pointer transition flex items-center justify-between ${
+          isActive ? 'border-polar-500 bg-slate-900/90 shadow-lg shadow-polar-950/50' : 'border-slate-800 hover:border-slate-700 bg-slate-900/50'
+        }`;
+
+        card.onclick = () => {
+          state.activeStudentId = student.id;
+          renderStudentsGrid();
+          updateLiveChart();
+          updatePhysioFrame();
+        };
+
+        card.innerHTML = `
+          <div class="flex items-center space-x-3 overflow-hidden">
+            <div class="w-3 h-3 rounded-full shrink-0" style="background-color: ${color}"></div>
+            <div class="overflow-hidden">
+              <div class="flex items-center space-x-2">
+                <span class="font-mono font-bold text-xs bg-polar-600/20 text-polar-400 px-1.5 py-0.5 rounded border border-polar-500/30">N° ${student.studentNumber}</span>
+                <span class="font-semibold text-xs text-slate-200 truncate">${student.name}</span>
+              </div>
+              <div class="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+                ID Capteur: <strong class="text-slate-300">${student.sensorId || 'Virtuel'}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center space-x-3 shrink-0">
+            <div class="text-right font-mono">
+              <span id="card_hr_${student.id}" class="text-sm font-bold text-polar-400">${student.currentHr || '--'}</span>
+              <span class="text-[9px] text-slate-400 block">BPM</span>
+            </div>
+            <button onclick="event.stopPropagation(); openEditStudentModal('${student.id}')" class="text-slate-400 hover:text-slate-200 p-1" title="Modifier le profil">
+              <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        `;
+
+        grid.appendChild(card);
+      });
+
+      lucide.createIcons();
+    }
+
+    function openEditStudentModal(studentId) {
+      const student = state.students.find(s => s.id === studentId);
+      if (!student) return;
+
+      document.getElementById('editStudentTargetId').value = student.id;
+      document.getElementById('editStudentNum').value = student.studentNumber;
+      document.getElementById('editSensorId').value = student.sensorId || '';
+      document.getElementById('editStudentName').value = student.name;
+      document.getElementById('editStudentAge').value = student.age;
+      document.getElementById('editStudentRest').value = student.fcRest || '';
+      document.getElementById('editStudentMax').value = student.fcMax;
+
+      document.getElementById('editStudentModal').classList.remove('hidden');
+    }
+
+    function closeEditStudentModal() {
+      document.getElementById('editStudentModal').classList.add('hidden');
+    }
+
+    function saveStudentEdits() {
+      const studentId = document.getElementById('editStudentTargetId').value;
+      const student = state.students.find(s => s.id === studentId);
+      if (!student) return;
+
+      const newNum = parseInt(document.getElementById('editStudentNum').value, 10) || student.studentNumber;
+      const rawSensorId = document.getElementById('editSensorId').value.trim();
+      const cleanSensorId = extractSensorId(rawSensorId);
+
+      student.studentNumber = newNum;
+      student.sensorId = cleanSensorId;
+      student.name = document.getElementById('editStudentName').value.trim() || `Étudiant n°${student.studentNumber}`;
+      student.age = parseInt(document.getElementById('editStudentAge').value, 10) || 21;
+      student.fcMax = parseInt(document.getElementById('editStudentMax').value, 10) || 190;
+
+      const restValue = document.getElementById('editStudentRest').value;
+      if (restValue !== '') {
+        const parsedRest = parseInt(restValue, 10);
+        if (!isNaN(parsedRest) && parsedRest > 0) {
+          student.fcRest = parsedRest;
+          calculateZones(student);
+        }
+      }
+
+      if (cleanSensorId) {
+        registerMappingEntry(cleanSensorId, newNum);
+      }
+
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+
+      closeEditStudentModal();
+      showToast("Profil étudiant mis à jour.", "success");
+    }
+
+    function disconnectCurrentStudent() {
+      const studentId = document.getElementById('editStudentTargetId').value;
+      const student = state.students.find(s => s.id === studentId);
+
+      if (student && student.characteristic) {
+        try { student.characteristic.stopNotifications(); } catch (e) {}
+      }
+
+      state.students = state.students.filter(s => s.id !== studentId);
+
+      if (state.activeStudentId === studentId) {
+        state.activeStudentId = state.students.length > 0 ? state.students[0].id : null;
+      }
+
+      closeEditStudentModal();
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+      showToast("Capteur déconnecté.", "info");
+    }
+
+    function initLiveChart() {
+      const canvas = document.getElementById('liveStudentChart');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      if (liveChartInstance) liveChartInstance.destroy();
+
+      liveChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [{
+            label: 'FC (BPM)',
+            data: [],
+            borderColor: '#f43f5e',
+            backgroundColor: 'rgba(244, 63, 94, 0.1)',
+            borderWidth: 2,
+            fill: true,
+            tension: 0.3,
+            pointRadius: 0,
+            pointHoverRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          scales: {
+            x: {
+              grid: { color: 'rgba(255,255,255,0.05)' },
+              ticks: { color: '#64748b', font: { size: 10 } }
+            },
+            y: {
+              min: 40,
+              max: 210,
+              grid: { color: 'rgba(255,255,255,0.05)' },
+              ticks: { color: '#64748b', font: { size: 10 } }
+            }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    function updateLiveChart() {
+      if (!liveChartInstance) return;
+
+      const student = state.students.find(s => s.id === state.activeStudentId);
+      const badge = document.getElementById('activeStudentBadge');
+      const title = document.getElementById('activeStudentTitle');
+
+      if (!student) {
+        badge.innerText = 'Étudiant n° --';
+        title.innerText = 'Aucun étudiant sélectionné';
+        liveChartInstance.data.labels = [];
+        liveChartInstance.data.datasets[0].data = [];
+        liveChartInstance.update();
+        return;
+      }
+
+      badge.innerText = `Étudiant n° ${student.studentNumber}`;
+      title.innerText = student.name;
+
+      const labels = student.history.map(h => {
+        const m = Math.floor(h.time / 60).toString().padStart(2, '0');
+        const s = (h.time % 60).toString().padStart(2, '0');
+        return `${m}:${s}`;
+      });
+
+      const data = student.history.map(h => h.hr);
+
+      liveChartInstance.data.labels = labels;
+      liveChartInstance.data.datasets[0].data = data;
+
+      const t = student.thresholds || {};
+      liveChartInstance.options.plugins.annotation = {
+        annotations: {
+          z1Line: { type: 'line', yMin: t.Z1 || 0, yMax: t.Z1 || 0, borderColor: '#94a3b8', borderWidth: 1, borderDash: [3,3] },
+          z2Line: { type: 'line', yMin: t.Z2 || 0, yMax: t.Z2 || 0, borderColor: '#3b82f6', borderWidth: 1, borderDash: [3,3] },
+          z3Line: { type: 'line', yMin: t.Z3 || 0, yMax: t.Z3 || 0, borderColor: '#10b981', borderWidth: 1, borderDash: [3,3] },
+          z4Line: { type: 'line', yMin: t.Z4 || 0, yMax: t.Z4 || 0, borderColor: '#f59e0b', borderWidth: 1, borderDash: [3,3] },
+          z5Line: { type: 'line', yMin: t.Z5 || 0, yMax: t.Z5 || 0, borderColor: '#f43f5e', borderWidth: 1, borderDash: [3,3] }
+        }
+      };
+
+      liveChartInstance.update();
+    }
+
+    function handleHeartRateValue(studentId, value) {
+      const student = state.students.find(s => s.id === studentId);
+      if (!student) return;
+
+      const flags = value.getUint8(0);
+      const rate16Bits = flags & 0x1;
+      let hr = 0;
+
+      if (rate16Bits) {
+        hr = value.getUint16(1, true);
+      } else {
+        hr = value.getUint8(1);
+      }
+
+      student.currentHr = hr;
+
+      // Enregistrer le minimum durant la pré-session automatique
+      if (student.preSessionMinHr === 999 && hr > 0 && hr < student.preSessionMinHr) {
+        student.preSessionMinHr = hr;
+      }
+
+      const activeCardHr = document.getElementById('activeStudentCurrentHr');
+      if (student.id === state.activeStudentId && activeCardHr) {
+        activeCardHr.innerText = hr;
+      }
+
+      const cardHrEl = document.getElementById(`card_hr_${student.id}`);
+      if (cardHrEl) {
+        cardHrEl.innerText = `${hr} bpm`;
+      }
+
+      const zone = getKarvonenZone(student, hr);
+      student.history.push({
+        time: state.sessionSeconds,
+        hr,
+        zone: zone.name,
+        phase: state.sessionPhase
+      });
+
+      if (student.id === state.activeStudentId) {
+        updateLiveChart();
+      }
+    }
+
+    async function connectPolarSensor() {
+      if (!navigator.bluetooth) {
+        showToast("L'API Web Bluetooth n'est pas supportée par votre navigateur (utilisez Chrome ou Edge).", "error");
+        return;
+      }
+
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: ['heart_rate'] }],
+          optionalServices: ['0000180d-0000-1000-8000-00805f9b34fb']
+        });
+
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService('heart_rate');
+        const characteristic = await service.getCharacteristic('heart_rate_measurement');
+
+        await characteristic.startNotifications();
+
+        const rawName = device.name || 'Polar Sensor';
+        const sensorId = extractSensorId(rawName);
+        const studentNum = getStudentNumberForSensor(sensorId);
+
+        let student = state.students.find(s => s.sensorId === sensorId);
+        if (!student) {
+          student = {
+            id: 'student_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+            sensorId,
+            studentNumber: studentNum,
+            name: `Étudiant n°${studentNum}`,
+            age: 21,
+            fcMax: Math.round(207 - (0.7 * 21)),
+            fcRest: 0,
+            fcr: 0,
+            currentHr: 70,
+            preSessionMinHr: 999,
+            history: [],
+            zonesTime: { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 },
+            characteristic,
+            thresholds: null
+          };
+          state.students.push(student);
+        } else {
+          student.characteristic = characteristic;
+        }
+
+        if (!state.activeStudentId) state.activeStudentId = student.id;
+
+        // LANCER LA PRÉ-SESSION AUTOMATIQUE EN ARRIÈRE-PLAN
+        if (!student.fcRest || student.fcRest <= 0) {
+          startAutoPreSessionSilent(student.id);
+        }
+
+        characteristic.addEventListener('characteristicvaluechanged', (event) => {
+          handleHeartRateValue(student.id, event.target.value);
+        });
+
+        renderStudentsGrid();
+        updateLiveChart();
+        updatePhysioFrame();
+        closeConnectModal();
+        showToast(`Capteur ${sensorId} connecté (Étudiant n°${studentNum}) !`, "success");
+
+      } catch (err) {
+        console.error("Bluetooth connection error:", err);
+        showToast("Connexion Bluetooth annulée ou échouée.", "error");
+      }
+    }
+
+    function addSimulatedStudent() {
+      const input = document.getElementById('simStudentNum');
+      const requestedNum = parseInt(input.value, 10);
+      const studentNum = !isNaN(requestedNum) ? requestedNum : state.students.length + 1;
+
+      const sensorId = `SIM-${Math.floor(1000 + Math.random() * 9000)}`;
+
+      if (state.sensorMapping[sensorId] === undefined) {
+        state.sensorMapping[sensorId] = studentNum;
+        saveStoredMappings();
+      }
+
+      const student = {
+        id: 'student_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+        sensorId,
+        studentNumber: studentNum,
+        name: `Étudiant n°${studentNum} (Sim)`,
+        age: 22,
+        fcMax: 195,
+        fcRest: 0,
+        fcr: 0,
+        currentHr: 72 + Math.floor(Math.random() * 15),
+        preSessionMinHr: 999,
+        history: [],
+        zonesTime: { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 },
+        characteristic: null,
+        thresholds: null
+      };
+
+      state.students.push(student);
+
+      if (!state.activeStudentId) state.activeStudentId = student.id;
+
+      // LANCER LA PRÉ-SESSION AUTOMATIQUE EN ARRIÈRE-PLAN
+      if (!student.fcRest || student.fcRest <= 0) {
+        startAutoPreSessionSilent(student.id);
+      }
+
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+      closeConnectModal();
+      showToast(`Étudiant virtuel n°${studentNum} [Capteur ${sensorId}] ajouté.`, "success");
+    }
+
+    // PRÉ-SESSION AUTOMATIQUE EN ARRIÈRE-PLAN (silencieuse)
+    function startAutoPreSessionSilent(studentId) {
+      const student = state.students.find(s => s.id === studentId);
+      if (!student) return;
+      if (student.fcRest && student.fcRest > 0) return;
+      if (preSessionIntervals[studentId]) return;
+
+      let preSessionSeconds = 0;
+
+      preSessionIntervals[studentId] = setInterval(() => {
+        preSessionSeconds++;
+
+        if (student.currentHr > 0 && student.currentHr < student.preSessionMinHr) {
+          student.preSessionMinHr = student.currentHr;
+        }
+
+        if (preSessionSeconds >= 30) {
+          clearInterval(preSessionIntervals[studentId]);
+          delete preSessionIntervals[studentId];
+
+          if (student.preSessionMinHr && student.preSessionMinHr < 999) {
+            student.fcRest = student.preSessionMinHr;
+            calculateZones(student);
+          }
+
+          updatePhysioFrame();
+          updateLiveChart();
+        }
+      }, 1000);
+    }
+
+    function generateSessionSummary() {
+      const summarySection = document.getElementById('sessionSummarySection');
+      const tableBody = document.getElementById('summaryTableBody');
+      const chartsGrid = document.getElementById('individualSummaryChartsGrid');
+
+      summarySection.classList.remove('hidden');
+      tableBody.innerHTML = '';
+      chartsGrid.innerHTML = '';
+
+      Object.keys(summaryCharts).forEach(key => {
+        if (summaryCharts[key]) summaryCharts[key].destroy();
+      });
+      summaryCharts = {};
+
+      if (!state.students.length) return;
+
+      const sorted = [...state.students].sort((a, b) => a.studentNumber - b.studentNumber);
+
+      sorted.forEach(student => {
+        student.zonesTime = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 };
+
+        student.history.forEach(h => {
+          if (student.zonesTime[h.zone] !== undefined) {
+            student.zonesTime[h.zone]++;
+          }
+        });
+
+        const totalSeconds = Object.values(student.zonesTime).reduce((a, b) => a + b, 0) || 1;
+
+        const hrs = student.history.map(h => h.hr);
+        const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '--';
+        const maxHr = hrs.length ? Math.max(...hrs) : '--';
+
+        const formatZone = (seconds) => {
+          const pct = Math.round((seconds / totalSeconds) * 100);
+          const m = Math.floor(seconds / 60);
+          const s = (seconds % 60).toString().padStart(2, '0');
+          return `${m}:${s} (${pct}%)`;
+        };
+
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-slate-800/60 hover:bg-slate-900/40';
+        tr.innerHTML = `
+          <td class="p-2.5 font-mono font-bold text-emerald-400">N° ${student.studentNumber}<br><span class="text-[10px] text-slate-500 font-normal">${student.sensorId || 'N/A'}</span></td>
+          <td class="p-2.5 font-semibold text-slate-200">${student.name}</td>
+          <td class="p-2.5 text-slate-300">${student.age} ans / <span class="text-amber-400 font-semibold">${student.fcMax}</span></td>
+          <td class="p-2.5 text-slate-300">${student.fcRest} / <span class="font-semibold text-slate-400">${student.fcr}</span></td>
+          <td class="p-2.5 font-mono text-slate-300">${formatZone(student.zonesTime.Z1)}</td>
+          <td class="p-2.5 font-mono text-blue-400">${formatZone(student.zonesTime.Z2)}</td>
+          <td class="p-2.5 font-mono text-emerald-400">${formatZone(student.zonesTime.Z3)}</td>
+          <td class="p-2.5 font-mono text-amber-400">${formatZone(student.zonesTime.Z4)}</td>
+          <td class="p-2.5 font-mono text-rose-400">${formatZone(student.zonesTime.Z5)}</td>
+          <td class="p-2.5 font-mono font-semibold text-slate-200">${avgHr} / ${maxHr} bpm</td>
+        `;
+        tableBody.appendChild(tr);
+
+        const card = document.createElement('div');
+        card.className = 'glass-card p-3 rounded-xl border border-slate-800 space-y-2';
+        const canvasId = `summary_chart_${student.id}`;
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between text-xs font-semibold">
+            <span class="text-slate-200">Étudiant n°${student.studentNumber}</span>
+            <span class="text-slate-400 font-mono text-[10px]">Moy: ${avgHr} | Max: ${maxHr}</span>
+          </div>
+          <div class="relative w-full h-44">
+            <canvas id="${canvasId}"></canvas>
+          </div>
+        `;
+
+        chartsGrid.appendChild(card);
+
+        setTimeout(() => {
+          const canvas = document.getElementById(canvasId);
+          if (!canvas) return;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+
+          const labels = student.history.map(h => {
+            const m = Math.floor(h.time / 60).toString().padStart(2, '0');
+            const s = (h.time % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+          });
+
+          const data = student.history.map(h => h.hr);
+
+          const t = student.thresholds || {};
+          const annotations = {};
+          if (Number.isFinite(t.Z1)) annotations.z1Line = { type: 'line', yMin: t.Z1, yMax: t.Z1, borderColor: '#94a3b8', borderWidth: 1, borderDash: [3,3] };
+          if (Number.isFinite(t.Z2)) annotations.z2Line = { type: 'line', yMin: t.Z2, yMax: t.Z2, borderColor: '#3b82f6', borderWidth: 1, borderDash: [3,3] };
+          if (Number.isFinite(t.Z3)) annotations.z3Line = { type: 'line', yMin: t.Z3, yMax: t.Z3, borderColor: '#10b981', borderWidth: 1, borderDash: [3,3] };
+          if (Number.isFinite(t.Z4)) annotations.z4Line = { type: 'line', yMin: t.Z4, yMax: t.Z4, borderColor: '#f59e0b', borderWidth: 1, borderDash: [3,3] };
+          if (Number.isFinite(t.Z5)) annotations.z5Line = { type: 'line', yMin: t.Z5, yMax: t.Z5, borderColor: '#f43f5e', borderWidth: 1, borderDash: [3,3] };
+
+          summaryCharts[student.id] = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [{
+                label: 'FC',
+                data,
+                borderColor: '#f43f5e',
+                backgroundColor: 'rgba(244,63,94,0.08)',
+                borderWidth: 1.5,
+                fill: true,
+                tension: 0.25,
+                pointRadius: 1
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                x: { ticks: { color: '#64748b', font: { size: 9 } } },
+                y: { min: 40, max: 210, ticks: { color: '#64748b', font: { size: 9 } } }
+              },
+              plugins: {
+                legend: { display: false },
+                annotation: { annotations }
+              }
+            }
+          });
+        }, 50);
+      });
+    }
+
+    // LE VRAI DÉMARRAGE DE SESSION PRINCIPAL
+    function handleMainSessionAction() {
+      if (state.sessionPhase === 'INACTIVE' || state.sessionPhase === 'FINISHED') {
+        state.sessionPhase = 'MAIN_SESSION';
+        state.sessionSeconds = 0;
+
+        state.students.forEach(student => {
+          student.history = [];
+          student.zonesTime = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 };
+        });
+
+        document.getElementById('sessionTimerDisplay').classList.remove('hidden');
+        document.getElementById('sessionPhaseBadge').innerText = 'Session en cours';
+        document.getElementById('sessionSummarySection').classList.add('hidden');
+
+        const btn = document.getElementById('mainSessionActionButton');
+        btn.className = 'flex-1 md:flex-initial flex items-center justify-center space-x-2 bg-rose-600 hover:bg-rose-500 text-white px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold shadow-lg shadow-rose-900/40 transition';
+        document.getElementById('mainSessionActionText').innerText = 'Terminer Séance';
+
+        showToast('Session principale démarrée !', 'success');
+        return;
+      }
+
+      if (state.sessionPhase === 'MAIN_SESSION') {
+        state.sessionPhase = 'FINISHED';
+        document.getElementById('sessionPhaseBadge').innerText = 'Terminée';
+
+        const btn = document.getElementById('mainSessionActionButton');
+        btn.className = 'flex-1 md:flex-initial flex items-center justify-center space-x-2 bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold shadow-lg shadow-emerald-900/40 transition';
+        document.getElementById('mainSessionActionText').innerText = 'Nouvelle Séance';
+
+        generateSessionSummary();
+        showToast('Séance terminée et bilan généré.', 'success');
+        return;
+      }
+
+      if (state.sessionPhase === 'FINISHED') {
+        resetSessionKeepSensors();
+      }
+    }
+
+    function resetSessionKeepSensors() {
+      state.sessionPhase = 'INACTIVE';
+      state.sessionSeconds = 0;
+
+      document.getElementById('sessionTimerDisplay').classList.add('hidden');
+      document.getElementById('sessionSummarySection').classList.add('hidden');
+
+      state.students.forEach(student => {
+        student.history = [];
+        student.zonesTime = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 };
+      });
+
+      const btn = document.getElementById('mainSessionActionButton');
+      btn.className = 'flex-1 md:flex-initial flex items-center justify-center space-x-2 bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold shadow-lg shadow-emerald-900/40 transition';
+      document.getElementById('mainSessionActionText').innerText = 'Démarrer une session';
+
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+      showToast('Nouvelle séance prête. Capteurs conservés.', 'info');
+    }
+
+    function resetEntireSession() {
+      if (!confirm("Voulez-vous vraiment réinitialiser complètement la session et déconnecter tous les capteurs ?")) return;
+
+      state.students.forEach(student => {
+        if (student.characteristic) {
+          try { student.characteristic.stopNotifications(); } catch (e) {}
+        }
+        if (preSessionIntervals[student.id]) {
+          clearInterval(preSessionIntervals[student.id]);
+          delete preSessionIntervals[student.id];
+        }
+      });
+
+      state.students = [];
+      state.activeStudentId = null;
+      state.sessionPhase = 'INACTIVE';
+      state.sessionSeconds = 0;
+
+      document.getElementById('sessionTimerDisplay').classList.add('hidden');
+      document.getElementById('sessionSummarySection').classList.add('hidden');
+
+      const btn = document.getElementById('mainSessionActionButton');
+      btn.className = 'flex-1 md:flex-initial flex items-center justify-center space-x-2 bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold shadow-lg shadow-emerald-900/40 transition';
+      document.getElementById('mainSessionActionText').innerText = 'Démarrer une session';
+
+      renderStudentsGrid();
+      updateLiveChart();
+      updatePhysioFrame();
+      showToast('Réinitialisation complète effectuée.', 'info');
+    }
+
+    function exportCSV() {
+      if (!state.students.length) {
+        showToast('Aucune donnée à exporter.', 'error');
+        return;
+      }
+
+      let csv = "data:text/csv;charset=utf-8,";
+      csv += "Num_Etudiant;Nom;ID_Capteur;Age;FC_Max;FC_Repos;FCR;Z1_Sedentaire;Z2_Faible;Z3_Moderee;Z4_Elevee;Z5_Tres_Elevee;FC_Moyenne;FC_Max_Atteinte\n";
+
+      const sorted = [...state.students].sort((a, b) => a.studentNumber - b.studentNumber);
+
+      sorted.forEach(student => {
+        const totalSeconds = Object.values(student.zonesTime || {}).reduce((a, b) => a + b, 0) || 1;
+        const hrs = student.history.map(h => h.hr);
+        const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '';
+        const maxHr = hrs.length ? Math.max(...hrs) : '';
+
+        const formatZone = (seconds) => {
+          const pct = Math.round((seconds / totalSeconds) * 100);
+          const m = Math.floor(seconds / 60);
+          const s = (seconds % 60).toString().padStart(2, '0');
+          return `"${m}:${s} (${pct}%)"`;
+        };
+
+        const row = [
+          student.studentNumber,
+          `"${student.name}"`,
+          `"${student.sensorId || ''}"`,
+          student.age,
+          student.fcMax,
+          student.fcRest,
+          student.fcr,
+          formatZone(student.zonesTime.Z1),
+          formatZone(student.zonesTime.Z2),
+          formatZone(student.zonesTime.Z3),
+          formatZone(student.zonesTime.Z4),
+          formatZone(student.zonesTime.Z5),
+          avgHr,
+          maxHr
+        ].join(";");
+
+        csv += row + "\n";
+      });
+
+      const encoded = encodeURI(csv);
+      const link = document.createElement("a");
+      link.setAttribute("href", encoded);
+      link.setAttribute("download", `Bilan_STAPS_POLAR_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      showToast('Export CSV généré avec succès', 'success');
+    }
+
+    async function exportPDF() {
+      if (!state.students.length) {
+        showToast('Aucune donnée à exporter.', 'error');
+        return;
+      }
+
+      try {
+        showToast('Génération du document PDF en cours...', 'info');
+
+        const summaryElement = document.getElementById('sessionSummarySection');
+        if (!summaryElement) return;
+
+        const canvas = await html2canvas(summaryElement, {
+          scale: 2,
+          backgroundColor: '#020617',
+          useCORS: true,
+          logging: false
+        });
+
+        const imgData = canvas.toDataURL('image/png');
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF('p', 'mm', 'a4');
+
+        const imgWidth = 210;
+        const pageHeight = 297;
+        const imgHeight = (canvas.height * imgWidth) / canvas.width;
+        let heightLeft = imgHeight;
+        let position = 0;
+
+        pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+        heightLeft -= pageHeight;
+
+        while (heightLeft >= 0) {
+          position = heightLeft - imgHeight;
+          pdf.addPage();
+          pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+          heightLeft -= pageHeight;
+        }
+
+        pdf.save(`Bilan_STAPS_POLAR_${new Date().toISOString().slice(0, 10)}.pdf`);
+        showToast('Document PDF exporté avec succès', 'success');
+
+      } catch (err) {
+        console.error("Erreur génération PDF:", err);
+        showToast('Erreur lors de la génération du PDF.', 'error');
+      }
+    }
+
+    setInterval(() => {
+      if (state.sessionPhase !== 'MAIN_SESSION') return;
+
+      state.sessionSeconds++;
+
+      const timerText = document.getElementById('timerText');
+      if (timerText) {
+        timerText.innerText = formatDuration(state.sessionSeconds);
+      }
+
+      state.students.forEach(student => {
+        if (!student.characteristic) {
+          let delta = (Math.random() - 0.48) * 6;
+          const minAllowed = student.fcRest && student.fcRest > 0 ? student.fcRest + 10 : 40;
+          student.currentHr = Math.min(student.fcMax - 2, Math.max(minAllowed, Math.round(student.currentHr + delta)));
+
+          const zone = getKarvonenZone(student, student.currentHr);
+
+          student.history.push({
+            time: state.sessionSeconds,
+            hr: student.currentHr,
+            zone: zone.name,
+            phase: state.sessionPhase
+          });
+
+          const cardHr = document.getElementById(`card_hr_${student.id}`);
+          if (cardHr) cardHr.innerText = `${student.currentHr} bpm`;
+
+          if (student.id === state.activeStudentId) {
+            document.getElementById('activeStudentCurrentHr').innerText = student.currentHr;
+            updateLiveChart();
+          }
+        }
+      });
+    }, 1000);
+
+    window.onload = function () {
+      lucide.createIcons();
+      initLiveChart();
+      renderStudentsGrid();
+      updatePhysioFrame();
+    };
+  </script>
+</body>
+</html>
