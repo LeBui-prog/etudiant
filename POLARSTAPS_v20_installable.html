@@ -228,7 +228,7 @@
 
           <div class="grid grid-cols-2 md:grid-cols-5 gap-2 pt-2 text-center text-xs">
             <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
-              <div class="text-[10px] text-slate-400 font-medium">Z1 Sédentaire</div>
+              <div class="text-[10px] text-slate-400 font-medium">Z1 Intensité sédentaire</div>
               <div id="zoneBoundZ1" class="font-bold font-mono text-slate-300 text-sm">--</div>
             </div>
             <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
@@ -275,7 +275,7 @@
             <span>Bilan de session STAPS</span>
             <span id="sessionTotalDuration" style="margin-left:3rem" class="hidden text-xs font-mono font-semibold bg-slate-800 border border-slate-700 text-slate-100 px-2.5 py-1 rounded-lg"></span>
           </h3>
-          <p class="text-xs text-slate-400">Temps cumulé et pourcentage de la durée de session dans chaque seuil d'intensité d'activité physique</p>
+          <p class="text-xs text-slate-400">Temps cumulé dans chaque seuil d'intensité d'activité physique</p>
         </div>
 
         <div class="flex items-center space-x-2">
@@ -305,7 +305,7 @@
               <th class="p-3">Nom</th>
               <th class="p-3">Âge / FC Max</th>
               <th class="p-3">Repos / FCR</th>
-              <th class="p-3">Z1 (Sédentaire)</th>
+              <th class="p-3">Z1 (Intensité sédentaire)</th>
               <th class="p-3">Z2 (Intensité faible)</th>
               <th class="p-3">Z3 (Intensité modérée)</th>
               <th class="p-3">Z4 (Forte intensité)</th>
@@ -1881,7 +1881,7 @@
       };
       const g1 = gauge('Session', fmtUnits(session), session,
         { label: 'Activité physique', sec: ap, color: C.ap, strong: true, h: 46 },
-        { label: 'Sédentaire', sec: sed, color: C.sed, h: 46 },
+        { label: 'Intensité sédentaire', sec: sed, color: C.sed, h: 46 },
         '% de la durée de session');
       const g2 = gauge('Activité physique', fmt(ap), ap,
         { label: 'APMV', sec: apmv, color: C.apmv, strong: true, h: 46 },
@@ -1949,7 +1949,7 @@
         const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '--';
         const maxHr = hrs.length ? Math.max(...hrs) : '--';
 
-        const formatZone = (seconds) => `${fmtUnits(seconds)} (${pctTxt(seconds, totalSeconds)})`;
+        const formatZone = (seconds) => fmtUnits(seconds);
 
         const tr = document.createElement('tr');
         tr.className = 'border-b border-slate-800/60 hover:bg-slate-900/40';
@@ -3480,7 +3480,7 @@
     let tileModeActive = false;
     let tileSignature = '';
     let tileRefs = {};
-    const TILE_ZONE_NAMES = ['Sédentaire', 'Intensité faible', 'Intensité modérée', 'Forte intensité', 'Très forte intensité'];
+    const TILE_ZONE_NAMES = ['Intensité sédentaire', 'Intensité faible', 'Intensité modérée', 'Forte intensité', 'Très forte intensité'];
 
     // Choisit le nombre de colonnes qui exploite au mieux l'écran (vignettes proches d'un rapport 1,5:1)
     function computeTileGrid(n, W, H) {
@@ -3820,7 +3820,7 @@
       }
 
       let csv = "data:text/csv;charset=utf-8,";
-      csv += "Num_Utilisateur;Nom;ID_Capteur;Age;FC_Max;FC_Repos;FCR;Z1_Sedentaire;Z2_Intensite_faible;Z3_Intensite_moderee;Z4_Forte_intensite;Z5_Tres_forte_intensite;FC_Moyenne;FC_Max_Atteinte\n";
+      csv += "Num_Utilisateur;Nom;ID_Capteur;Age;FC_Max;FC_Repos;FCR;Duree_totale_s;Z1_Intensite_sedentaire_s;Z1_pct;Z2_Intensite_faible_s;Z2_pct;Z3_Intensite_moderee_s;Z3_pct;Z4_Forte_intensite_s;Z4_pct;Z5_Tres_forte_intensite_s;Z5_pct;FC_Moyenne;FC_Max_Atteinte\n";
 
       const sorted = [...state.students].sort((a, b) => a.studentNumber - b.studentNumber);
 
@@ -3830,7 +3830,9 @@
         const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '';
         const maxHr = hrs.length ? Math.max(...hrs) : '';
 
-        const formatZone = (seconds) => `"${fmtDur(seconds)} (${pctTxt(seconds, totalSeconds)})"`;
+        // Deux colonnes numériques par zone : durée en secondes, puis % de la durée totale (virgule décimale pour le tableur français)
+        const realTotal = Object.values(student.zonesTime || {}).reduce((a, b) => a + b, 0);
+        const formatZone = (seconds) => { const sec = Math.round(seconds || 0); return sec + ';' + (realTotal ? (sec / realTotal * 100).toFixed(1).replace('.', ',') : '0'); };
 
         const row = [
           student.studentNumber,
@@ -3840,6 +3842,7 @@
           student.fcMax,
           student.fcRest,
           student.fcr,
+          Math.round(realTotal),
           formatZone(student.zonesTime.Z1),
           formatZone(student.zonesTime.Z2),
           formatZone(student.zonesTime.Z3),

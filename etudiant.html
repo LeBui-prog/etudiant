@@ -157,7 +157,7 @@
     };
     const CODE_KEY = 'staps_polar_student_code';
     const ZONES = [
-      { name: 'Z1', label: 'Sédentaire', color: '#94a3b8' },
+      { name: 'Z1', label: 'Intensité sédentaire', color: '#94a3b8' },
       { name: 'Z2', label: 'Intensité faible', color: '#3b82f6' },
       { name: 'Z3', label: 'Intensité modérée', color: '#10b981' },
       { name: 'Z4', label: 'Forte intensité', color: '#f59e0b' },
@@ -497,7 +497,7 @@
       };
       const g1 = gauge('Session', fmtUnits(session), session,
         { label: 'Activité physique', sec: ap, color: C.ap, strong: true, h: 46 },
-        { label: 'Sédentaire', sec: sed, color: C.sed, h: 46 },
+        { label: 'Intensité sédentaire', sec: sed, color: C.sed, h: 46 },
         '% de la durée de session');
       const g2 = gauge('Activité physique', fmtUnits(ap), ap,
         { label: 'APMV', sec: apmv, color: C.apmv, strong: true, h: 46 },
@@ -528,7 +528,6 @@
         <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800 text-center">
           <div class="text-[10px] font-medium" style="color:${z.color}">Z${k + 1} ${z.label}</div>
           <div class="font-bold text-sm whitespace-nowrap">${fmtUnits(r.z[k])}</div>
-          <div class="text-[10px] text-slate-400">${pctTxt(r.z[k], r.total)}</div>
         </div>`).join('');
       const el = document.getElementById('bilan');
       el.innerHTML = `
@@ -551,7 +550,7 @@
           </div>
         </div>
         <div>
-          <div class="text-[11px] text-slate-400 mb-2">Temps cumulé et pourcentage de la durée de session dans chaque seuil d'intensité d'activité physique</div>
+          <div class="text-[11px] text-slate-400 mb-2">Temps cumulé dans chaque seuil d'intensité d'activité physique</div>
           <div class="grid grid-cols-2 md:grid-cols-5 gap-2">${zoneCells}</div>
         </div>`;
       el.classList.remove('hidden');
