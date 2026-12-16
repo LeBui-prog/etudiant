@@ -160,7 +160,8 @@
 
     function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
     function showMessage(html) { const m = document.getElementById('message'); m.innerHTML = html; m.classList.remove('hidden'); }
-    function fmt(s) { return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+    // Durées : un seul format, exact (sans arrondi) — m:ss, ou h:mm:ss au-delà d'une heure
+    function fmt(s) { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; }
     function fmtLong(s) { const h = Math.floor(s / 3600), m = String(Math.floor((s % 3600) / 60)).padStart(2, '0'), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${m}:${x}` : `${m}:${x}`; }
 
     // --- calculs (identiques à l'appli enseignant) ---
@@ -458,16 +459,14 @@
         const label = (p, y) => `
             <div class="absolute left-0 right-0 pl-2 border-l-2 ${p.sec ? '' : 'opacity-40'}" style="top:${y}px;transform:translateY(-50%);border-color:${p.color}">
               <div class="text-[11px] leading-tight ${p.strong ? 'font-semibold text-slate-100' : 'text-slate-300'}">${p.label}</div>
-              <div class="flex items-baseline gap-2 leading-tight whitespace-nowrap">
-                <span class="font-mono font-bold text-sm" style="color:${p.color === C.sed ? '#94a3b8' : p.color}">${fmt(p.sec)}</span>
-                <span class="text-[11px] text-slate-300">${pct(p.sec, of)} %</span>
-              </div>
+              <div class="font-bold text-[13px] sm:text-sm leading-tight whitespace-nowrap" style="color:${p.color === C.sed ? '#94a3b8' : p.color}">${fmtUnits(p.sec)}</div>
+              <div class="text-[11px] text-slate-300 leading-tight">${pct(p.sec, of)} %</div>
               ${p.detail ? `<div class="text-[9px] text-slate-500 leading-snug">${p.detail}</div>` : ''}
             </div>`;
         return `
           <div class="min-w-0">
             <div class="text-[10px] uppercase tracking-wider text-slate-400 leading-tight">${title}</div>
-            <div class="font-mono font-black text-xl text-slate-100 leading-tight">${big}</div>
+            <div class="font-black text-lg text-slate-100 leading-tight whitespace-nowrap">${big}</div>
             <div class="flex gap-2 mt-2">
               <div class="w-9 shrink-0 rounded-lg bg-slate-800 border border-slate-700 overflow-hidden flex flex-col justify-end" style="height:${GAUGE_H}px">${seg(top)}${seg(bottom)}</div>
               <div class="relative flex-1 min-w-0" style="height:${GAUGE_H}px">${label(top, yTop)}${label(bottom, yBot)}</div>
@@ -475,13 +474,13 @@
             <div class="text-[9px] text-slate-500 mt-1.5 leading-tight">${foot}</div>
           </div>`;
       };
-      const g1 = gauge('Session', fmtLong(session), session,
-        { label: 'Activité physique', sec: ap, color: C.ap, strong: true, h: 32 },
-        { label: 'Sédentaire', sec: sed, color: C.sed, h: 32 },
+      const g1 = gauge('Session', fmtUnits(session), session,
+        { label: 'Activité physique', sec: ap, color: C.ap, strong: true, h: 46 },
+        { label: 'Sédentaire', sec: sed, color: C.sed, h: 46 },
         '% de la durée de session');
-      const g2 = gauge('Activité physique', fmt(ap), ap,
-        { label: 'APMV', sec: apmv, color: C.apmv, strong: true, h: 32 },
-        { label: 'Faible intensité', sec: light, color: C.light, h: 32 },
+      const g2 = gauge('Activité physique', fmtUnits(ap), ap,
+        { label: 'APMV', sec: apmv, color: C.apmv, strong: true, h: 46 },
+        { label: 'Faible intensité', sec: light, color: C.light, h: 46 },
         '% de la durée d\'activité physique');
       return `
             <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3">
@@ -506,7 +505,7 @@
       const zoneCells = ZONES.map((z, k) => `
         <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800 text-center">
           <div class="text-[10px] font-medium" style="color:${z.color}">Z${k + 1} ${z.label}</div>
-          <div class="font-mono font-bold text-sm">${fmt(r.z[k])}</div>
+          <div class="font-bold text-sm whitespace-nowrap">${fmtUnits(r.z[k])}</div>
           <div class="text-[10px] text-slate-400">${r.total ? Math.round(r.z[k] / r.total * 100) : 0}%</div>
         </div>`).join('');
       const el = document.getElementById('bilan');
@@ -1166,7 +1165,7 @@
       const flags = dv.getUint8(0);
       const hr = (flags & 1) ? dv.getUint16(1, true) : dv.getUint8(1);
       if ((flags & 0x04) && !(flags & 0x02)) return null;
-      return hr >= 30 && hr <= 230 ? hr : null;
+      return hr > 30 && hr <= 230 ? hr : null;   // 0 et 30 = codes « pas de mesure » du capteur (30 = valeur plancher envoyée tant qu'il ne trouve pas le pouls)
     }
 
     // Une valeur par seconde : même principe que la pré-session de l'appli enseignant
@@ -1329,7 +1328,16 @@
     }
 
     function dayKey(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
-    function minTxt(sec) { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; }
+    // Durées affichées avec unités, exactes à la seconde : « 32 s », « 12 min 05 s », « 1 h 14 min 19 s »
+    function fmtUnits(s) {
+      s = Math.max(0, Math.round(s || 0));
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60, p = n => String(n).padStart(2, '0');
+      const sec = x ? ` ${p(x)} s` : '';   // « 35 min » plutôt que « 35 min 00 s »
+      if (h) return `${h} h ${p(m)} min${sec}`;
+      if (m) return `${m} min${sec}`;
+      return `${x} s`;
+    }
+    function minTxt(sec) { return fmtUnits(sec); }   // même format exact que les bilans (plus d'arrondi à la minute)
 
     // Cumul par jour : chaque seconde est comptée le jour où elle a eu lieu (une session peut passer minuit)
     function buildDays() {
@@ -1413,8 +1421,8 @@
         const cells = '<div></div>'.repeat(offset) + m.days.map(x => {
           const st = DAY_STATUS[x.status];
           const sel = selectedDay === x.key ? 'ring-2 ring-white' : '';
-          const apmv = x.data ? Math.round(x.data.apmv / 60) : 0;
-          const totalAp = x.data ? Math.round(x.data.totalAp / 60) : 0;   // volume total d'AP (toutes intensités sauf sédentaire)
+          const apmv = x.data ? Math.floor(x.data.apmv / 60) : 0;   // minutes entières (32 s → 0')
+          const totalAp = x.data ? Math.floor(x.data.totalAp / 60) : 0;   // volume total d'AP (toutes intensités sauf sédentaire)
           const has = x.status !== 'none';
           // Présentation C : case teintée de la couleur de la médaille, médaille en coin
           return `<button onclick="selectDay('${x.key}')" title="${esc(st.label)}"
@@ -1769,7 +1777,7 @@
             for (const f of s.hrFiles) {
               const { startMs, vals } = decodeHrRec(await c.client.get(s.dir + f.name));
               const t0 = Math.round(startMs / 1000);
-              vals.forEach((v, k) => { if (v >= 30 && v <= 230) secs.set(t0 + k, v); });
+              vals.forEach((v, k) => { if (v > 30 && v <= 230) secs.set(t0 + k, v); });   // 0 et 30 = codes « pas de mesure » du capteur (30 = valeur plancher envoyée tant qu'il ne trouve pas le pouls)
             }
             if (secs.size < 5) throw new Error('aucune mesure de FC valide');
             const keys = [...secs.keys()].sort((a, b) => a - b);

@@ -616,6 +616,19 @@
       if (el) el.classList.remove('hidden');
     }
 
+    // Durées des bilans : un seul format, exact (sans arrondi) — m:ss, ou h:mm:ss au-delà d'une heure (identique à My STAPS Polar)
+    function fmtDur(s) { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; }
+
+    // Durées affichées avec unités, exactes à la seconde : « 32 s », « 12 min 05 s », « 1 h 14 min 19 s »
+    function fmtUnits(s) {
+      s = Math.max(0, Math.round(s || 0));
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60, p = n => String(n).padStart(2, '0');
+      const sec = x ? ` ${p(x)} s` : '';   // « 35 min » plutôt que « 35 min 00 s »
+      if (h) return `${h} h ${p(m)} min${sec}`;
+      if (m) return `${m} min${sec}`;
+      return `${x} s`;
+    }
+
     // Durée lisible : mm:ss, ou h:mm:ss à partir d'une heure
     function formatTotalDuration(totalSeconds) {
       const h = Math.floor(totalSeconds / 3600);
@@ -1381,7 +1394,7 @@
       const hr = (flags & 0x1) ? value.getUint16(1, true) : value.getUint8(1);
       const contactSupported = !!(flags & 0x04), contactDetected = !!(flags & 0x02);
       if (contactSupported && !contactDetected) return null;
-      return hr >= 30 && hr <= 230 ? hr : null;
+      return hr > 30 && hr <= 230 ? hr : null;   // 0 et 30 = codes « pas de mesure » du capteur (30 = valeur plancher envoyée tant qu'il ne trouve pas le pouls)
     }
 
     // Port confirmé : les secondes provisoires sont gardées
@@ -1792,7 +1805,7 @@
         // Capteur réel : on attend une vraie mesure ; capteur simulé : FC courante
         if (!student.characteristic || student.hasRealHr) {
           const hr = student.currentHr;
-          if (hr >= 30 && hr <= 220 && !student.hrProvisional) student.restSamples.push(hr);   // pas de FC « ? » dans la FC min
+          if (hr > 30 && hr <= 220 && !student.hrProvisional) student.restSamples.push(hr);   // pas de FC « ? » dans la FC min
         }
       });
 
@@ -1828,7 +1841,7 @@
     // informations à hauteur de chaque tranche, puis la jauge des recommandations journalières (APMV) en dessous.
     const GAUGE_H = 176;   // hauteur des jauges (px)
     function apGaugesHtml(z) {
-      const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
+      const fmt = fmtUnits;
       const sed = z.Z1 || 0, light = z.Z2 || 0, apmv = (z.Z3 || 0) + (z.Z4 || 0) + (z.Z5 || 0), ap = light + apmv, session = sed + ap;
       const C = { ap: '#e2e8f0', sed: '#475569', apmv: ZONES[2].color, light: ZONES[1].color };
       const pct = (sec, of) => of ? Math.round(sec / of * 100) : 0;
@@ -1846,15 +1859,13 @@
         const label = (p, y) => `
             <div class="absolute left-0 right-0 pl-2 border-l-2 ${p.sec ? '' : 'opacity-40'}" style="top:${y}px;transform:translateY(-50%);border-color:${p.color}">
               <div class="text-[11px] leading-tight ${p.strong ? 'font-semibold text-slate-100' : 'text-slate-300'}">${p.label}</div>
-              <div class="flex items-baseline gap-2 leading-tight whitespace-nowrap">
-                <span class="font-mono font-bold text-sm" style="color:${p.color === C.sed ? '#94a3b8' : p.color}">${fmt(p.sec)}</span>
-                <span class="text-[11px] text-slate-300">${pct(p.sec, of)} %</span>
-              </div>
+              <div class="font-bold text-[13px] sm:text-sm leading-tight whitespace-nowrap" style="color:${p.color === C.sed ? '#94a3b8' : p.color}">${fmt(p.sec)}</div>
+              <div class="text-[11px] text-slate-300 leading-tight">${pct(p.sec, of)} %</div>
             </div>`;
         return `
           <div class="min-w-0">
             <div class="text-[10px] uppercase tracking-wider text-slate-400 leading-tight">${title}</div>
-            <div class="font-mono font-black text-xl text-slate-100 leading-tight">${big}</div>
+            <div class="font-black text-lg text-slate-100 leading-tight whitespace-nowrap">${big}</div>
             <div class="flex gap-2 mt-2">
               <div class="w-9 shrink-0 rounded-lg bg-slate-800 border border-slate-700 overflow-hidden flex flex-col justify-end" style="height:${GAUGE_H}px">${seg(top)}${seg(bottom)}</div>
               <div class="relative flex-1 min-w-0" style="height:${GAUGE_H}px">${label(top, yTop)}${label(bottom, yBot)}</div>
@@ -1862,13 +1873,13 @@
             <div class="text-[9px] text-slate-500 mt-1.5 leading-tight">${foot}</div>
           </div>`;
       };
-      const g1 = gauge('Session', formatTotalDuration(session), session,
-        { label: 'Activité physique', sec: ap, color: C.ap, strong: true, h: 32 },
-        { label: 'Sédentaire', sec: sed, color: C.sed, h: 32 },
+      const g1 = gauge('Session', fmtUnits(session), session,
+        { label: 'Activité physique', sec: ap, color: C.ap, strong: true, h: 46 },
+        { label: 'Sédentaire', sec: sed, color: C.sed, h: 46 },
         '% de la durée de session');
       const g2 = gauge('Activité physique', fmt(ap), ap,
-        { label: 'APMV', sec: apmv, color: C.apmv, strong: true, h: 32 },
-        { label: 'Faible intensité', sec: light, color: C.light, h: 32 },
+        { label: 'APMV', sec: apmv, color: C.apmv, strong: true, h: 46 },
+        { label: 'Faible intensité', sec: light, color: C.light, h: 46 },
         '% de la durée d\'activité physique');
       return `
             <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3">
@@ -1932,12 +1943,7 @@
         const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '--';
         const maxHr = hrs.length ? Math.max(...hrs) : '--';
 
-        const formatZone = (seconds) => {
-          const pct = Math.round((seconds / totalSeconds) * 100);
-          const m = Math.floor(seconds / 60);
-          const s = (seconds % 60).toString().padStart(2, '0');
-          return `${m}:${s} (${pct}%)`;
-        };
+        const formatZone = (seconds) => `${fmtUnits(seconds)} (${Math.round((seconds / totalSeconds) * 100)}%)`;
 
         const tr = document.createElement('tr');
         tr.className = 'border-b border-slate-800/60 hover:bg-slate-900/40';
@@ -2254,7 +2260,7 @@
         if (!startTxt && iDate >= 0) startTxt = (c[iDate] || '').trim().slice(0, 19);
         const t = Math.floor(parseFloat(String(c[iT]).replace(',', '.')));
         const hr = parseInt(c[iHr], 10);
-        if (!Number.isFinite(t) || !(hr >= 30 && hr <= 230) || bySec.has(t)) continue;
+        if (!Number.isFinite(t) || !(hr > 30 && hr <= 230) || bySec.has(t)) continue;
         bySec.set(t, hr);
       }
       if (bySec.size < 5) throw new Error('aucune mesure de FC exploitable');
@@ -2760,7 +2766,7 @@
               sensorLog(`${s.dir}${f.name} : ${bytes.length} octets reçus`);
               const { startMs, vals } = decodeHrRec(bytes);
               const t0 = Math.round(startMs / 1000);
-              vals.forEach((v, k) => { if (v >= 30 && v <= 230) secs.set(t0 + k, v); });
+              vals.forEach((v, k) => { if (v > 30 && v <= 230) secs.set(t0 + k, v); });   // 0 et 30 = codes « pas de mesure » du capteur (30 = valeur plancher envoyée tant qu'il ne trouve pas le pouls)
             }
             if (secs.size < 5) throw new Error('aucune mesure de FC valide');
             const keys = [...secs.keys()].sort((a, b) => a - b);
@@ -3812,12 +3818,7 @@
         const avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '';
         const maxHr = hrs.length ? Math.max(...hrs) : '';
 
-        const formatZone = (seconds) => {
-          const pct = Math.round((seconds / totalSeconds) * 100);
-          const m = Math.floor(seconds / 60);
-          const s = (seconds % 60).toString().padStart(2, '0');
-          return `"${m}:${s} (${pct}%)"`;
-        };
+        const formatZone = (seconds) => `"${fmtDur(seconds)} (${Math.round((seconds / totalSeconds) * 100)}%)"`;
 
         const row = [
           student.studentNumber,
