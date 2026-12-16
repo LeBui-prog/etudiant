@@ -489,7 +489,7 @@
       window.__openSessionId = s.id;
       document.querySelectorAll('.sess').forEach(b => b.classList.toggle('border-polar-500', +b.dataset.i === i));
       const r = summarize(s);
-      const target = (s.age > 0 && s.age < 18 ? 60 : 30) * 60;
+      const target = recoTargetSec();
       const rawPct = Math.round(r.active / target * 100);
       const col = rawPct >= 100 ? '#34d399' : (rawPct >= 50 ? '#38bdf8' : '#fbbf24');
       const status = rawPct >= 100 ? (r.active > target ? `Objectif dépassé : +${fmt(r.active - target)}` : 'Objectif atteint') : `Encore ${fmt(target - r.active)} pour l'objectif`;
@@ -1042,7 +1042,7 @@
         <div class="${box}">
           <div class="font-semibold text-sm">Âge</div>
           <div class="flex items-center gap-2">
-            <input id="pfAge" type="number" min="10" max="99" value="${age}" class="${inp}"> <span class="text-xs text-slate-400">ans</span>
+            <input id="pfAge" type="number" min="3" max="99" value="${age}" class="${inp}"> <span class="text-xs text-slate-400">ans</span>
             <button onclick="saveProfil({ age: parseInt(document.getElementById('pfAge').value, 10) })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
           </div>
           <p class="text-[11px] text-slate-500">L'âge sert au calcul de la FC max théorique et à l'objectif quotidien (30 min d'APMV pour un adulte, 60 min avant 18 ans).</p>
@@ -1115,7 +1115,7 @@
         fcMaxMeasured: profile.fcMaxMeasured > 0 ? profile.fcMaxMeasured : 0,
         ...change
       };
-      if (!(next.age >= 10 && next.age <= 99)) { pfStatus("Âge invalide (10 à 99 ans)."); return false; }
+      if (!(next.age >= 3 && next.age <= 99)) { pfStatus("Âge invalide (3 à 99 ans)."); return false; }
       if (next.fcRest && !(next.fcRest >= 30 && next.fcRest <= 150)) { pfStatus('FC min invalide (30 à 150 bpm).'); return false; }
       if (next.fcMaxMeasured && !(next.fcMaxMeasured >= 100 && next.fcMaxMeasured <= 230)) { pfStatus('FC max invalide (100 à 230 bpm).'); return false; }
       if (next.fcRest && next.fcRest >= effectiveFcMax(next)) { pfStatus('La FC min doit être inférieure à la FC max.'); return false; }
@@ -1293,6 +1293,12 @@
         <circle cx="12" cy="15.5" r="4.6" fill="none" stroke="${m.stroke}" stroke-width="1" opacity=".75"/></svg>`;
     }
 
+    // Recommandation journalière d'APMV selon l'âge actuel du profil : 60 min avant 18 ans, 30 min ensuite
+    function recoTargetSec() {
+      const a = Number(profile && profile.age);
+      return (a > 0 && a < 18 ? 60 : 30) * 60;
+    }
+
     function dayKey(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
     function minTxt(sec) { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; }
 
@@ -1321,7 +1327,7 @@
         x.vigorous = x.z[3] + x.z[4];
         x.apmv = x.moderate + x.vigorous;
         x.totalAp = x.light + x.apmv;
-        x.target = (x.age > 0 && x.age < 18 ? 60 : 30) * 60;
+        x.target = recoTargetSec();   // âge actuel du profil (et non l'âge enregistré dans chaque session)
         x.status = x.totalAp <= 0 ? 'none'
           : x.apmv >= x.target ? 'gold'
           : x.totalAp >= x.target ? (x.apmv > 0 ? 'silver' : 'bronze')
@@ -1406,7 +1412,7 @@
           <span class="inline-flex items-center gap-2">Mes médailles : ${tally}</span>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[10px] text-slate-400">${legend}</div>
-        <p class="text-[10px] text-slate-500">Recommandations : ${(sessions[0] && sessions[0].age > 0 && sessions[0].age < 18) ? 60 : 30} min par jour, en volume d'activité physique et en APMV. Sous la date : volume total d'activité physique du jour (toutes intensités sauf sédentaire) / dont APMV (activité physique modérée à vigoureuse), en minutes. Touchez un jour pour son récapitulatif.</p>
+        <p class="text-[10px] text-slate-500">Recommandations : ${recoTargetSec() / 60} min par jour${recoTargetSec() === 3600 ? ' (moins de 18 ans)' : ''}, en volume d'activité physique et en APMV. Sous la date : volume total d'activité physique du jour (toutes intensités sauf sédentaire) / dont APMV (activité physique modérée à vigoureuse), en minutes. Touchez un jour pour son récapitulatif.</p>
         <div class="space-y-4">${monthsHtml}</div>
         <div id="dayDetail"></div>`;
       renderDayDetail(days);

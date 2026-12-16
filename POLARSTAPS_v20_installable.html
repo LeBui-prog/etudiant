@@ -518,7 +518,7 @@
         <div class="grid grid-cols-3 gap-2">
           <div>
             <label class="block font-medium text-slate-300 mb-1">Âge :</label>
-            <input type="number" id="editStudentAge" oninput="updateGellishPreview()" min="10" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 focus:outline-none focus:border-polar-500">
+            <input type="number" id="editStudentAge" oninput="updateGellishPreview()" min="3" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 focus:outline-none focus:border-polar-500">
           </div>
           <div>
             <label class="block font-medium text-slate-300 mb-1">FC Repos :</label>
@@ -991,7 +991,10 @@
       student.studentNumber = newNum;
       student.sensorId = cleanSensorId;
       student.name = document.getElementById('editStudentName').value.trim() || `Utilisateur n°${student.studentNumber}`;
-      student.age = parseInt(document.getElementById('editStudentAge').value, 10) || 21;
+      const ageIn = parseInt(document.getElementById('editStudentAge').value, 10);
+      if (!(ageIn >= 3 && ageIn <= 99)) { showToast('Âge invalide (3 à 99 ans).', 'error'); return; }
+      const ageChanged = ageIn !== student.age;
+      student.age = ageIn;
       student.fcMax = calcFcMaxGellish(student.age);
       calculateZones(student);
 
@@ -1017,7 +1020,36 @@
       updatePhysioFrame();
 
       closeEditStudentModal();
-      showToast("Profil utilisateur mis à jour.", "success");
+      const p = dbState.profiles[student.studentNumber];
+      const restChanged = student.fcRest > 0 && (!p || p.fcRest !== student.fcRest);
+      if (ageChanged || restChanged) saveToProfile(student, { age: ageChanged, rest: restChanged });
+      else showToast("Profil utilisateur mis à jour.", "success");
+    }
+
+    // Âge et FC de repos connus (saisis à la connexion d'un capteur, ou mesurés avec FC MIN) : enregistrés dans le profil
+    // de l'utilisateur (base). Sinon ils seraient remplacés par les anciennes valeurs du profil à la prochaine connexion
+    // et n'apparaîtraient pas dans l'espace de l'utilisateur.
+    async function saveToProfile(student, what, quiet) {
+      const p = dbState.profiles[student.studentNumber];
+      const label = [what.age ? `âge ${student.age} ans` : '', what.rest ? `FC repos ${student.fcRest} bpm` : ''].filter(Boolean).join(', ');
+      if (!dbState.teacher || !p) {
+        if (!quiet) showToast(`Mis à jour pour cette séance (${label}). ${!dbState.teacher ? 'Connectez-vous à la base' : `Créez le QR du n°${student.studentNumber}`} pour l'enregistrer dans le profil de l'utilisateur.`, 'info');
+        return false;
+      }
+      const data = { updatedAt: Date.now() };
+      if (what.age && student.age >= 3 && student.age <= 99) data.age = student.age;
+      if (what.rest && student.fcRest >= 30 && student.fcRest <= 150) data.fcRest = student.fcRest;
+      if (Object.keys(data).length === 1) return false;
+      try {
+        await fbDb.collection('profiles').doc(p.code).update(data);
+        Object.assign(p, data);
+        student.profileStamp = data.updatedAt;   // évite que la synchronisation des profils ne le réapplique
+        if (!quiet) showToast(`Enregistré dans le profil de l'utilisateur n°${student.studentNumber} : ${label}.`, 'success');
+        return true;
+      } catch (e) {
+        showToast(`N°${student.studentNumber} : profil non enregistré dans la base (${e.code || e.message})`, 'error');
+        return false;
+      }
     }
 
     function disconnectCurrentStudent() {
@@ -1731,6 +1763,15 @@
       updateLiveChart();
       updatePhysioFrame();
 
+      // FC de repos mesurées : enregistrées dans le profil de chaque utilisateur (base)
+      const measured = state.students.filter(st => st.restPhase === 'done' && st.fcRest > 0 && !st.imported);
+      if (measured.length) {
+        Promise.all(measured.map(st => saveToProfile(st, { rest: true }, true))).then(r => {
+          const n = r.filter(Boolean).length;
+          if (n) showToast(`FC de repos enregistrée dans le profil de ${n} utilisateur(s).`, 'success');
+        });
+      }
+
       const short = state.preSession.seconds < FCMIN_RECOMMENDED_SECONDS
         ? ` Mesure de ${formatDuration(state.preSession.seconds)}, plus courte que les 3 à 5 min recommandées : valeurs à confirmer.` : '';
       if (missing.length) {
@@ -2281,7 +2322,7 @@
         tr.innerHTML = `
           <td class="p-1.5"><input type="number" min="1" value="${p.defaultNum || i + 1}" data-f="num" class="${inputCls}"></td>
           <td class="p-1.5"><input type="text" value="${p.name.replace(/"/g, '&quot;')}" data-f="name" class="${inputCls}"><div class="text-[10px] text-slate-500 mt-0.5">${p.samples.length} mesures${p.hrSit ? ' · repos Polar : ' + p.hrSit : ''}${p.sourceInfo ? ' · ' + p.sourceInfo : ''}</div></td>
-          <td class="p-1.5"><input type="number" min="10" max="99" value="${p.ageSuggested || 21}" data-f="age" class="${inputCls}"></td>
+          <td class="p-1.5"><input type="number" min="3" max="99" value="${p.ageSuggested || 21}" data-f="age" class="${inputCls}"></td>
           <td class="p-1.5"><input type="number" min="30" max="150" value="${p.restSuggested}" data-f="rest" class="${inputCls}">${prof ? `<div class="text-[10px] text-emerald-400 mt-0.5">profil${prof.fcMaxMeasured > 0 ? ' · FC max ' + prof.fcMaxMeasured : ''}</div>` : ''}</td>
         `;
         tbody.appendChild(tr);
@@ -3018,7 +3059,7 @@
         return `<tr class="border-b border-slate-800/60">
           <td class="p-1.5 font-mono font-bold text-slate-200">N° ${num}</td>
           <td class="p-1.5 font-mono text-amber-400">${escHtml(id)}</td>
-          <td class="p-1.5"><input type="number" min="10" max="99" value="${p ? p.age : ''}" ${p ? '' : 'disabled'} onchange="saveProfileAge(${num}, this.value)" class="${inp} w-16 p-1"></td>
+          <td class="p-1.5"><input type="number" min="3" max="99" value="${p ? p.age : ''}" ${p ? '' : 'disabled'} onchange="saveProfileAge(${num}, this.value)" class="${inp} w-16 p-1"></td>
           <td class="p-1.5 font-mono text-[11px] text-slate-300">${p ? `${p.fcRest > 0 ? p.fcRest : '--'} / ${p.fcMaxMeasured > 0 ? p.fcMaxMeasured + ' <span class="text-emerald-400">mes.</span>' : calcFcMaxGellish(p.age || 21)}` : ''}</td>
           <td class="p-1.5 text-[11px] ${p ? 'text-emerald-400' : 'text-slate-500'}">${p ? 'QR actif' : 'Pas de QR'}</td>
           <td class="p-1.5 text-right whitespace-nowrap">
@@ -3088,7 +3129,7 @@
     async function saveProfileAge(num, value) {
       const p = dbState.profiles[num];
       const age = parseInt(value, 10);
-      if (!p || !(age >= 10 && age <= 99)) return;
+      if (!p || !(age >= 3 && age <= 99)) { if (p) showToast('Âge invalide (3 à 99 ans).', 'error'); return; }
       try {
         await fbDb.collection('profiles').doc(p.code).update({ age });
         p.age = age;
