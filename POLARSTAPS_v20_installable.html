@@ -1881,11 +1881,11 @@
       };
       const g1 = gauge('Session', fmtUnits(session), session,
         { label: 'Activité physique', sec: ap, color: C.ap, strong: true, h: 46 },
-        { label: 'Intensité sédentaire', sec: sed, color: C.sed, h: 46 },
+        { label: 'Activité sédentaire', sec: sed, color: C.sed, h: 46 },
         '% de la durée de session');
       const g2 = gauge('Activité physique', fmt(ap), ap,
         { label: 'APMV', sec: apmv, color: C.apmv, strong: true, h: 46 },
-        { label: 'Faible intensité', sec: light, color: C.light, h: 46 },
+        { label: 'Intensité faible', sec: light, color: C.light, h: 46 },
         '% de la durée d\'activité physique');
       return `
             <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3">
@@ -3341,17 +3341,20 @@
       if (!sel) return;
       dbStatus('Chargement des sessions…');
       try {
-        const out = [];
+        const out = [], gpsList = [];
         if (sel === 'all') {
           const snap = await fbDb.collectionGroup('sessions').get();
           snap.docs.forEach(d => out.push({ ref: d.ref, ...d.data() }));
+          try { (await fbDb.collectionGroup('gps').get()).docs.forEach(d => gpsList.push({ ref: d.ref, ...d.data() })); } catch (e) { console.warn('Mesures GPS illisibles', e); }
         } else {
           const profs = await fbDb.collection('profiles').where('num', '==', Number(sel)).get();   // QR actuel et anciens
           for (const pd of profs.docs) {
             const snap = await pd.ref.collection('sessions').get();
             snap.docs.forEach(d => out.push({ ref: d.ref, oldQr: !pd.data().active, ...d.data() }));
+            try { (await pd.ref.collection('gps').get()).docs.forEach(d => gpsList.push({ ref: d.ref, ...d.data() })); } catch (e) { console.warn('Mesures GPS illisibles', e); }
           }
         }
+        attachGpsDistances(out, gpsList);
         out.sort((a, b) => (b.t0 || 0) - (a.t0 || 0));
         dbState.sessionsCache = out;
         dbStatus(`${out.length} session(s).`);
@@ -3362,13 +3365,30 @@
       }
     }
 
+    // Distance GPS (mesurée dans l'appli utilisateur) : rattachée à la session choisie,
+    // sinon à la seule session du même utilisateur qui chevauche la mesure (même règle que l'appli utilisateur)
+    function attachGpsDistances(list, gpsList) {
+      const byProfile = {};
+      list.forEach(r => { r.gpsDistance = 0; const k = r.ref.parent.parent.id; (byProfile[k] = byProfile[k] || []).push(r); });
+      const end = r => (r.t0 || 0) + (r.manual ? (r.duration || 0) : (r.hr || []).length) * 1000;
+      gpsList.forEach(m => {
+        const own = byProfile[m.ref.parent.parent.id] || [];
+        let target = null;
+        if (m.sessionId) target = own.find(r => r.ref.id === m.sessionId) || null;
+        else { const over = own.filter(r => r.t0 < m.t1 && end(r) > m.t0); if (over.length === 1) target = over[0]; }
+        if (target) target.gpsDistance += m.distance || 0;
+      });
+    }
+    function kmTxt(m) { return (m / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' km'; }
+
     function sessionSummaryText(r) {
       const n = (r.hr || []).filter(v => v != null);
       const avg = n.length ? Math.round(n.reduce((a, b) => a + b, 0) / n.length) : '--';
       const d = new Date(r.t0);
       const h = `${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')}`;
-      if (r.manual) return `${d.toLocaleDateString('fr-FR')} ${h} · ${fmtUnits(r.duration || 0)} · sans capteur (intensité ?)`;
-      return `${d.toLocaleDateString('fr-FR')} ${h} · ${fmtUnits((r.hr || []).length)} · moy ${avg} bpm`;
+      const km = r.gpsDistance ? ` · 📍 ${kmTxt(r.gpsDistance)}` : '';
+      if (r.manual) return `${d.toLocaleDateString('fr-FR')} ${h} · ${fmtUnits(r.duration || 0)} · sans capteur (intensité ?)${km}`;
+      return `${d.toLocaleDateString('fr-FR')} ${h} · ${fmtUnits((r.hr || []).length)} · moy ${avg} bpm${km}`;
     }
 
     function renderSessionsList() {
@@ -3462,7 +3482,9 @@
         const out = { exportedAt: new Date().toISOString(), profiles: [] };
         for (const pd of profs.docs) {
           const sessions = await pd.ref.collection('sessions').get();
-          out.profiles.push({ code: pd.id, ...pd.data(), sessions: sessions.docs.map(d => ({ id: d.id, ...d.data() })) });
+          let gps = [];
+          try { gps = (await pd.ref.collection('gps').get()).docs.map(d => ({ id: d.id, ...d.data() })); } catch (e) {}
+          out.profiles.push({ code: pd.id, ...pd.data(), sessions: sessions.docs.map(d => ({ id: d.id, ...d.data() })), gps });
         }
         const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
         const a = document.createElement('a');
