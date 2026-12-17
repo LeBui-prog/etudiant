@@ -1506,10 +1506,21 @@
         if (!months.length || months[months.length - 1].key !== mk) months.push({ key: mk, date: x.date, days: [] });
         months[months.length - 1].days.push(x);
       });
-      const head = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(l => `<div class="text-[10px] text-slate-500 text-center">${l}</div>`).join('');
+      const head = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(l => `<div class="text-[10px] text-slate-500 text-center">${l}</div>`).join('')
+        + '<div class="text-[10px] text-sky-300 text-center">Sem.</div>';
+      // Bouton récapitulatif de la semaine (lundi → dimanche), en bout de ligne
+      const weekBtn = mondayKey => {
+        const w = weekStats(days, mondayKey, first, last);
+        const sel = selectedDay === 'W:' + mondayKey ? 'ring-2 ring-white' : '';
+        return `<button onclick="selectDay('W:${mondayKey}')" title="Récapitulatif de la semaine"
+            class="aspect-square rounded-lg flex flex-col items-center justify-center bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/40 text-sky-100 ${sel}">
+            <span class="text-[13px] font-bold leading-none">${w.active}<span class="text-[9px] font-normal opacity-70">/${w.nbDays}</span></span>
+            <span class="text-[8px] leading-none mt-0.5 opacity-80">actifs</span>
+          </button>`;
+      };
       const monthsHtml = months.map(m => {
         const offset = (m.days[0].date.getDay() + 6) % 7;
-        const cells = '<div></div>'.repeat(offset) + m.days.map(x => {
+        const dayCells = m.days.map(x => {
           const st = DAY_STATUS[x.status];
           const sel = selectedDay === x.key ? 'ring-2 ring-white' : '';
           const apmv = x.data ? Math.floor(x.data.apmv / 60) : 0;   // minutes entières (32 s → 0')
@@ -1523,10 +1534,18 @@
               <span class="text-[13px] font-bold leading-none mt-1">${x.date.getDate()}</span>
               <span class="text-[9px] leading-none mt-0.5 whitespace-nowrap" style="opacity:.85">${x.data ? `${totalAp}'/${apmv}'` : ''}</span>
             </button>`;
-        }).join('');
+        });
+        // lignes de 7 jours + bouton de la semaine en 8e colonne
+        const slots = Array(offset).fill('<div></div>').concat(dayCells);
+        while (slots.length % 7) slots.push('<div></div>');
+        let cells = '';
+        for (let r = 0; r < slots.length / 7; r++) {
+          const monday = new Date(m.days[0].date); monday.setDate(monday.getDate() - offset + r * 7);
+          cells += slots.slice(r * 7, r * 7 + 7).join('') + weekBtn(dayKey(monday));
+        }
         const title = m.date.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
         return `<div><div class="text-xs font-semibold text-slate-300 mb-1.5 capitalize">${title}</div>
-          <div class="grid grid-cols-7 gap-1.5 max-w-md">${head}${cells}</div></div>`;
+          <div class="grid grid-cols-8 gap-1.5 max-w-lg">${head}${cells}</div></div>`;
       }).join('');
 
       const legend = Object.entries(DAY_STATUS).map(([k, v]) =>
@@ -1540,7 +1559,7 @@
           <span class="inline-flex items-center gap-2">Mes médailles : ${tally}</span>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[10px] text-slate-400">${legend}</div>
-        <p class="text-[10px] text-slate-500">Recommandations : ${recoTargetSec() / 60} min par jour${recoTargetSec() === 3600 ? ' (moins de 18 ans)' : ''}, en volume d'activité physique et en APMV. Sous la date : volume total d'activité physique du jour (toutes intensités sauf sédentaire) / dont APMV (activité physique modérée à vigoureuse), en minutes. Touchez un jour pour son récapitulatif.</p>
+        <p class="text-[10px] text-slate-500">Recommandations : ${recoTargetSec() / 60} min par jour${recoTargetSec() === 3600 ? ' (moins de 18 ans)' : ''}, en volume d'activité physique et en APMV. Sous la date : volume total d'activité physique du jour (toutes intensités sauf sédentaire) / dont APMV (activité physique modérée à vigoureuse), en minutes. Touchez un jour pour son récapitulatif, ou la case « Sem. » (jours actifs / jours de la semaine) pour celui de la semaine.</p>
         <div class="space-y-4">${monthsHtml}</div>
         <div id="dayDetail"></div>`;
       renderDayDetail(days);
@@ -1548,9 +1567,54 @@
 
     function selectDay(key) { selectedDay = key; renderSuivi(); }
 
+    // Bilan d'une semaine (lundi → dimanche), limité à la période suivie
+    function weekStats(days, mondayKey, first, last) {
+      const w = { active: 0, totalAp: 0, apmv: 0, sessions: 0, distance: 0, count: { gold: 0, silver: 0, bronze: 0, choc: 0, none: 0 }, nbDays: 0 };
+      const d0 = new Date(mondayKey + 'T00:00:00');
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(d0); d.setDate(d0.getDate() + i);
+        if (d < first || d > last) continue;
+        w.nbDays++;
+        const x = days[dayKey(d)];
+        const stt = x ? x.status : 'none';
+        w.count[stt]++;
+        if (stt === 'gold') w.active++;
+        if (x) { w.totalAp += x.totalAp; w.apmv += x.apmv; w.sessions += x.sessions.length; w.distance += x.distance || 0; }
+      }
+      return w;
+    }
+    function renderWeekDetail(days, el) {
+      const mondayKey = selectedDay.slice(2);
+      const keys = Object.keys(days).sort();
+      const first = new Date(keys[0] + 'T00:00:00'), last = new Date(keys[keys.length - 1] + 'T00:00:00');
+      const w = weekStats(days, mondayKey, first, last);
+      const d0 = new Date(mondayKey + 'T00:00:00'), d1 = new Date(d0); d1.setDate(d0.getDate() + 6);
+      const fmt = d => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+      const cell = (label, val, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
+          <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${val}</div></div>`;
+      const tally = ['gold', 'silver', 'bronze', 'choc'].map(k => `<span class="inline-flex items-center gap-0.5">${medalSvg(k, 16)}<b>${w.count[k]}</b></span>`).join(' ');
+      el.innerHTML = `
+        <div class="mt-2 p-3 rounded-xl border border-sky-500/40 bg-slate-900/60 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="font-semibold text-sm">Semaine du ${fmt(d0)} au ${fmt(d1)} ${d1.getFullYear()}</div>
+            <div class="text-[11px] text-slate-300 inline-flex items-center gap-2">${tally}</div>
+          </div>
+          <div class="grid grid-cols-2 ${w.distance ? 'md:grid-cols-6' : 'md:grid-cols-5'} gap-2">
+            ${cell('Jours actifs', `${w.active} / ${w.nbDays}`, '#facc15')}
+            ${cell('Jours sans AP', `${w.count.none} / ${w.nbDays}`, '#94a3b8')}
+            ${cell("Durée totale d'AP", minTxt(w.totalAp), '#e2e8f0')}
+            ${cell('dont APMV', minTxt(w.apmv), ZONES[2].color)}
+            ${cell('Sessions', w.sessions, '#94a3b8')}
+            ${w.distance ? cell('📍 Distance (GPS)', kmTxt(w.distance), '#7dd3fc') : ''}
+          </div>
+          ${w.nbDays < 7 ? `<p class="text-[10px] text-slate-500">Semaine incomplète : ${w.nbDays} jour(s) dans la période suivie.</p>` : ''}
+        </div>`;
+    }
+
     function renderDayDetail(days) {
       const el = document.getElementById('dayDetail');
       if (!el || !selectedDay) return;
+      if (selectedDay.startsWith('W:')) return renderWeekDetail(days, el);
       const x = days[selectedDay];
       const d = new Date(selectedDay + 'T00:00:00');
       const title = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
