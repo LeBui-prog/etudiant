@@ -42,6 +42,14 @@
     @keyframes hrBlink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
     .gps-blink { animation: hrBlink 1.2s ease-in-out infinite; }
     .hr-wait { animation: hrBlink 1s ease-in-out infinite; }
+    /* Menus déroulants : une seule flèche vers le bas, placée avant l'intitulé (mêmes réglages dans les 2 applis) */
+    select {
+      -webkit-appearance: none; -moz-appearance: none; appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237dd3fc' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: left 8px center; background-size: 12px 12px;
+      padding-left: 26px !important;
+    }
+    select::-ms-expand { display: none; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
@@ -1104,6 +1112,30 @@
     function effectiveRest(p) { return p && p.fcRestMorning > 0 ? p.fcRestMorning : (p && p.fcRest > 0 ? p.fcRest : 0); }
     function effectiveFcMax(p) { return p.fcMaxMeasured > 0 ? p.fcMaxMeasured : fcMaxGellish(p.age || 21); }
 
+    // Petites explications repliées (ⓘ) pour alléger la page Profil
+    const info = (id, label) => `<button type="button" onclick="toggleInfo('${id}')" class="ml-1 text-[11px] font-normal text-sky-300 hover:text-sky-200 align-middle" title="Explication">${label || 'ⓘ'}</button>`;
+    const infoBox = (id, html) => `<div id="${id}" class="hidden text-[11px] text-slate-300 bg-slate-800/60 border border-slate-700 rounded-lg p-2.5 leading-snug">${html}</div>`;
+    function toggleInfo(id) { const el = document.getElementById(id); if (el) el.classList.toggle('hidden'); }
+    const REST_HOWTO = `<ul class="list-disc ml-4 space-y-0.5">
+              <li>au réveil, <b>avant de vous lever</b> ;</li>
+              <li><b>allongé(e) sur le dos</b>, capteur porté ;</li>
+              <li><b>3 à 5 minutes sans bouger ni parler</b> ;</li>
+              <li>à refaire sur plusieurs matins pour vérifier que la valeur est stable.</li>
+            </ul>
+            <div class="text-slate-400 mt-1">La valeur la plus basse est retenue (moyenne sur 5 secondes, pour écarter une erreur ponctuelle du capteur).</div>`;
+    // Consignes affichées juste avant de lancer la mesure de la FC min au réveil
+    function restBriefing(source) {
+      if (liveHr) return;
+      document.getElementById('liveModal').classList.remove('hidden');
+      document.getElementById('liveBody').innerHTML = `
+        <div class="font-bold text-sm">Mesure de la FC min au réveil</div>
+        <div class="text-xs text-slate-200 leading-snug">${REST_HOWTO}</div>
+        <div class="flex justify-end gap-2">
+          <button onclick="document.getElementById('liveModal').classList.add('hidden')" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">Annuler</button>
+          <button onclick="startLiveMeasure('rest', '${source}')" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold">Je suis prêt(e), démarrer</button>
+        </div>`;
+    }
+
     function renderProfil() {
       const el = document.getElementById('profil');
       if (!el || !profile) return;
@@ -1120,8 +1152,9 @@
       window.__profilStreamFresh = fresh;
       const measureBtns = (kind, verb) => {
         const out = [];
-        if (bt) out.push(`<button onclick="startLiveMeasure('${kind}', 'own')" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">${verb} avec mon capteur</button>`);
-        if (fresh) out.push(`<button onclick="startLiveMeasure('${kind}', 'stream')" class="${btn} bg-emerald-600 hover:bg-emerald-500 text-white">${verb} via l'espace enseignant <span class="inline-block w-2 h-2 rounded-full bg-white animate-pulse align-middle"></span></button>`);
+        const go = src => kind === 'rest' ? `restBriefing('${src}')` : `startLiveMeasure('${kind}', '${src}')`;
+        if (bt) out.push(`<button onclick="${go('own')}" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">${verb} avec mon capteur</button>`);
+        if (fresh) out.push(`<button onclick="${go('stream')}" class="${btn} bg-emerald-600 hover:bg-emerald-500 text-white">${verb} via l'espace enseignant <span class="inline-block w-2 h-2 rounded-full bg-white animate-pulse align-middle"></span></button>`);
         if (!out.length) return '';   // pas de Bluetooth ni de diffusion enseignant : aucun bouton de mesure
         return `<div class="flex flex-wrap gap-2">${out.join('')}</div>`;
       };
@@ -1135,16 +1168,17 @@
         ${profileZonesHtml(age, rest, fcMax)}
 
         <div class="${box}">
-          <div class="font-semibold text-sm">Âge</div>
+          <div class="font-semibold text-sm">Âge${info('infoAge')}</div>
+          ${infoBox('infoAge', "L'âge sert au calcul de la FC max théorique et à l'objectif quotidien (30 min d'APMV pour un adulte, 60 min avant 18 ans).")}
           <div class="flex items-center gap-2">
             <input id="pfAge" type="number" min="3" max="99" value="${age}" class="${inp}"> <span class="text-xs text-slate-400">ans</span>
             <button onclick="saveProfil({ age: parseInt(document.getElementById('pfAge').value, 10) })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
           </div>
-          <p class="text-[11px] text-slate-500">L'âge sert au calcul de la FC max théorique et à l'objectif quotidien (30 min d'APMV pour un adulte, 60 min avant 18 ans).</p>
         </div>
 
         <div class="${box}">
-          <div class="font-semibold text-sm">FC minimale (de repos)</div>
+          <div class="font-semibold text-sm">FC minimale (de repos)${info('infoRest')}</div>
+          ${infoBox('infoRest', "Si la case « au réveil » est remplie, c'est elle qui est utilisée ; videz-la pour revenir à la FC de repos en séance.")}
           <div class="grid grid-cols-2 gap-3">
             <div>
               <div class="text-[11px] text-slate-400 mb-1">FC de repos (en séance)</div>
@@ -1155,22 +1189,19 @@
               <div class="text-[11px] text-emerald-300 mb-1 font-semibold">FC min au réveil</div>
               <input id="pfRestMorning" type="number" min="30" max="150" value="${morning ? profile.fcRestMorning : ''}" placeholder="vide" class="${inp}">
               <div class="text-[10px] text-slate-500 mt-1 leading-snug">Mesure la plus fiable : elle est utilisée en priorité.</div>
+              ${info('infoHowto', 'ⓘ Comment mesurer ?').replace('ml-1 ', '')}
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button onclick="saveProfil({ fcRest: parseInt(document.getElementById('pfRest').value, 10) || 0, fcRestMorning: parseInt(document.getElementById('pfRestMorning').value, 10) || 0 })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
-            <span class="text-[11px] text-slate-500">Si la case « au réveil » est remplie, c'est elle qui est utilisée ; videz-la pour revenir à la FC de repos en séance.</span>
           </div>
-          <div class="text-[11px] text-sky-100 bg-sky-500/10 border border-sky-500/30 rounded-lg p-2.5 leading-snug">
-            <b>Mesure de la FC min au réveil :</b> au réveil, avant de vous lever ; allongé(e) sur le dos ; capteur porté ;
-            restez <b>3 à 5 minutes sans bouger ni parler</b>. La valeur la plus basse est retenue (moyenne sur 5 secondes, pour écarter une erreur ponctuelle du capteur).
-            Refaites-la sur plusieurs matins pour vérifier qu'elle est stable.
-          </div>
+          ${infoBox('infoHowto', REST_HOWTO)}
           ${measureBtns('rest', 'Mesurer ma FC min au réveil')}
         </div>
 
         <div class="${box}">
-          <div class="font-semibold text-sm">FC maximale</div>
+          <div class="font-semibold text-sm">FC maximale${info('infoMax')}</div>
+          ${infoBox('infoMax', "Si la case « mesurée » est remplie, c'est elle qui est utilisée ; videz-la pour revenir à la valeur théorique.")}
           <div class="grid grid-cols-2 gap-3">
             <div>
               <div class="text-[11px] text-slate-400 mb-1">Théorique (207 − 0,7 × âge)</div>
@@ -1183,7 +1214,6 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button onclick="saveProfil({ fcMaxMeasured: parseInt(document.getElementById('pfMax').value, 10) || 0 })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
-            <span class="text-[11px] text-slate-500">Si la case « mesurée » est remplie, c'est elle qui est utilisée ; videz-la pour revenir à la valeur théorique.</span>
           </div>
           ${measureBtns('max', 'Enregistrer ma FC max')}
         </div>
@@ -1361,7 +1391,7 @@
       const hint = rest
         ? (l.done
             ? (l.seconds < REST_RECOMMENDED_SECONDS ? `Mesure terminée (${fmt(l.seconds)} : plus courte que les 3 à 5 minutes recommandées, valeur à confirmer).` : 'Mesure terminée.')
-            : (l.seconds < REST_MIN_SECONDS ? `Restez immobile… (terminer possible dans ${fmt(REST_MIN_SECONDS - l.seconds)})`
+            : (l.seconds < REST_MIN_SECONDS ? `Restez allongé(e), sans bouger ni parler… (terminer possible dans ${fmt(REST_MIN_SECONDS - l.seconds)})`
               : (l.seconds < REST_RECOMMENDED_SECONDS ? `Vous pouvez terminer, mais 3 à 5 minutes sont recommandées (encore ${fmt(REST_RECOMMENDED_SECONDS - l.seconds)} pour 3 min).` : 'Vous pouvez terminer, ou attendre les 5 minutes.')))
         : (l.done ? 'Enregistrement terminé.' : 'Effort en cours : terminez à la fin du test.');
       el.innerHTML = `
@@ -1612,67 +1642,75 @@
       }
       return w;
     }
+    // Panneau récapitulatif commun (vue d'ensemble et semaine) :
+    // menus Opportunités / Activités, puis jours actifs, jours sans AP, sessions, AP dont APMV, distance
+    function filterSelect(onchange, title, optionsHtml, on) {
+      return `<select onchange="${onchange}" title="${title}" class="w-full min-w-0 bg-slate-950 border ${on ? 'border-sky-400' : 'border-sky-500/50'} rounded-lg pr-2 py-2 text-xs text-slate-100 focus:outline-none focus:border-polar-500">${optionsHtml}</select>`;
+    }
+    function summaryPanel(days, dayKeys, sessList, head) {
+      const keySet = new Set(dayKeys);
+      const okOpp = x => !suiviOpp || (suiviOpp === '__none__' ? !x.opportunity : x.opportunity === suiviOpp);
+      const byOpp = sessList.filter(okOpp);
+      const acts = [...new Set(byOpp.map(x => x.activity).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+      if (suiviAct && suiviAct !== '__none__' && !acts.includes(suiviAct)) suiviAct = '';
+      const pool = byOpp.filter(x => !suiviAct || (suiviAct === '__none__' ? !x.activity : x.activity === suiviAct));
+      let ap = 0, apmv = 0, dist = 0;
+      pool.forEach(x => { const r = summarize(x); ap += r.z[1] + r.z[2] + r.z[3] + r.z[4] + (r.unknown || 0); apmv += r.z[2] + r.z[3] + r.z[4]; dist += (gpsTotal(x) || {}).distance || 0; });
+      const nb = dayKeys.length;
+      const gold = dayKeys.filter(k => days[k] && days[k].status === 'gold').length;
+      const none = dayKeys.filter(k => !days[k] || days[k].status === 'none').length;
+      const used = OPPORTUNITIES.filter(o => sessList.some(x => x.opportunity === o.key));
+      const opt = (v, label, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
+      const cell = (label, val, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
+          <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${val}</div></div>`;
+      return `
+        <div class="mt-2 p-3 rounded-xl border ${head ? 'border-sky-500/40' : 'border-slate-700'} bg-slate-900/60 space-y-2">
+          ${head || ''}
+          <div class="grid grid-cols-2 gap-2">
+            ${filterSelect("suiviOpp = this.value; suiviAct = ''; renderSuivi()", "Opportunité d'activité physique",
+              opt('', 'Opportunités', suiviOpp) + used.map(o => opt(o.key, o.label, suiviOpp)).join('') + (sessList.some(x => !x.opportunity) ? opt('__none__', 'À compléter', suiviOpp) : ''), !!suiviOpp)}
+            ${filterSelect('suiviAct = this.value; renderSuivi()', "Type d'activité",
+              opt('', 'Activités', suiviAct) + acts.map(a => opt(a, a, suiviAct)).join('') + (byOpp.some(x => !x.activity) ? opt('__none__', 'Non précisée', suiviAct) : ''), !!suiviAct)}
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            ${cell('Jours actifs', gold, '#facc15')}
+            ${cell('Jours sans AP', none, '#94a3b8')}
+            ${cell('Sessions', pool.length, '#94a3b8')}
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${cell("Durée totale d'AP", minTxt(ap), '#e2e8f0')}
+            ${cell('dont APMV', minTxt(apmv), ZONES[2].color)}
+          </div>
+          ${cell('📍 Distance', kmTxt(dist), '#7dd3fc')}
+          ${suiviOpp || suiviAct ? '<p class="text-[10px] text-slate-500">Les jours actifs et sans AP portent sur toute l\'activité de la journée, quel que soit le filtre.</p>' : ''}
+        </div>`;
+    }
     function renderWeekDetail(days, el) {
       const mondayKey = selectedDay.slice(2);
       const keys = Object.keys(days).sort();
       const first = new Date(keys[0] + 'T00:00:00'), last = new Date(keys[keys.length - 1] + 'T00:00:00');
       const w = weekStats(days, mondayKey, first, last);
       const d0 = new Date(mondayKey + 'T00:00:00'), d1 = new Date(d0); d1.setDate(d0.getDate() + 6);
+      const dayKeys = [];
+      for (let i = 0; i < 7; i++) { const d = new Date(d0); d.setDate(d0.getDate() + i); if (d >= first && d <= last) dayKeys.push(dayKey(d)); }
+      const end = new Date(d1); end.setDate(end.getDate() + 1);
+      const sessList = sessions.filter(x => x.t0 >= d0.getTime() && x.t0 < end.getTime());
       const fmt = d => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
-      const cell = (label, val, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
-          <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${val}</div></div>`;
       const tally = ['gold', 'silver', 'bronze', 'choc'].map(k => `<span class="inline-flex items-center gap-0.5">${medalSvg(k, 16)}<b>${w.count[k]}</b></span>`).join(' ');
-      el.innerHTML = `
-        <div class="mt-2 p-3 rounded-xl border border-sky-500/40 bg-slate-900/60 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
+      const head = `<div class="flex flex-wrap items-center justify-between gap-2">
             <div class="font-semibold text-sm">Semaine du ${fmt(d0)} au ${fmt(d1)} ${d1.getFullYear()}</div>
             <div class="text-[11px] text-slate-300 inline-flex items-center gap-2">${tally}</div>
-          </div>
-          <div class="grid grid-cols-2 ${w.distance ? 'md:grid-cols-6' : 'md:grid-cols-5'} gap-2">
-            ${cell('Jours actifs', `${w.active} / ${w.nbDays}`, '#facc15')}
-            ${cell('Jours sans AP', `${w.count.none} / ${w.nbDays}`, '#94a3b8')}
-            ${cell("Durée totale d'AP", minTxt(w.totalAp), '#e2e8f0')}
-            ${cell('dont APMV', minTxt(w.apmv), ZONES[2].color)}
-            ${cell('Sessions', w.sessions, '#94a3b8')}
-            ${w.distance ? cell('📍 Distance', kmTxt(w.distance), '#7dd3fc') : ''}
-          </div>
-          ${w.nbDays < 7 ? `<p class="text-[10px] text-slate-500">Semaine incomplète : ${w.nbDays} jour(s) dans la période suivie.</p>` : ''}
-        </div>`;
+          </div>${w.nbDays < 7 ? `<p class="text-[10px] text-slate-500">Semaine incomplète : ${w.nbDays} jour(s) dans la période suivie.</p>` : ''}`;
+      el.innerHTML = summaryPanel(days, dayKeys, sessList, head);
     }
-
-    // Vue d'ensemble (aucun jour ni semaine sélectionné) : jours actifs, sessions, puis AP et distance par opportunité
-    function sessionApSec(s) { const r = summarize(s); return r.z[1] + r.z[2] + r.z[3] + r.z[4] + (r.unknown || 0); }
     function renderOverview(days, el) {
-      const active = Object.values(days).filter(x => x.status === 'gold').length;
-      const okOpp = x => !suiviOpp || (suiviOpp === '__none__' ? !x.opportunity : x.opportunity === suiviOpp);
-      const byOpp = sessions.filter(okOpp);
-      const acts = [...new Set(byOpp.map(x => x.activity).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
-      if (suiviAct && suiviAct !== '__none__' && !acts.includes(suiviAct)) suiviAct = '';
-      const pool = byOpp.filter(x => !suiviAct || (suiviAct === '__none__' ? !x.activity : x.activity === suiviAct));
-      const ap = pool.reduce((a, x) => a + sessionApSec(x), 0);
-      const dist = pool.reduce((a, x) => a + ((gpsTotal(x) || {}).distance || 0), 0);
-      const used = OPPORTUNITIES.filter(o => sessions.some(x => x.opportunity === o.key));
-      const opt = (v, label, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
-      const sel = 'min-w-0 w-full bg-slate-950 border border-sky-500/50 rounded-lg px-2 py-2 text-xs text-slate-100 focus:outline-none focus:border-polar-500';
-      const cell = (label, val, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
-          <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${val}</div></div>`;
-      el.innerHTML = `
-        <div class="mt-2 p-3 rounded-xl border border-slate-700 bg-slate-900/60 space-y-2">
-          <div class="grid grid-cols-2 gap-2">
-            <select onchange="suiviOpp = this.value; suiviAct = ''; renderSuivi()" title="Opportunité d'activité physique" class="${sel}">
-              ${opt('', 'Opportunités', suiviOpp)}${used.map(o => opt(o.key, o.label, suiviOpp)).join('')}${sessions.some(x => !x.opportunity) ? opt('__none__', 'À compléter', suiviOpp) : ''}
-            </select>
-            <select onchange="suiviAct = this.value; renderSuivi()" title="Type d'activité" class="${sel}">
-              ${opt('', 'Activités', suiviAct)}${acts.map(a => opt(a, a, suiviAct)).join('')}${byOpp.some(x => !x.activity) ? opt('__none__', 'Non précisée', suiviAct) : ''}
-            </select>
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            ${cell('Jours actifs', active, '#facc15')}
-            ${cell('Sessions', pool.length, '#94a3b8')}
-            ${cell("Durée totale d'AP", minTxt(ap), '#e2e8f0')}
-            ${cell('📍 Distance', kmTxt(dist), '#7dd3fc')}
-          </div>
-        </div>`;
+      // tous les jours de la période suivie (comme le calendrier : du premier au dernier jour avec une session)
+      const keys = Object.keys(days).sort(), dayKeys = [];
+      if (keys.length) {
+        const end = new Date(keys[keys.length - 1] + 'T00:00:00');
+        for (let d = new Date(keys[0] + 'T00:00:00'); d <= end; d.setDate(d.getDate() + 1)) dayKeys.push(dayKey(d));
+      }
+      el.innerHTML = summaryPanel(days, dayKeys, sessions, '');
     }
     function closeDetailBtn() {
       return `<button onclick="selectDay(null)" title="Revenir à la vue d'ensemble" class="absolute top-2 right-2 w-7 h-7 rounded-full text-slate-400 hover:text-white hover:bg-slate-800">✕</button>`;
