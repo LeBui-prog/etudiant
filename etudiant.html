@@ -1122,7 +1122,7 @@
         const out = [];
         if (bt) out.push(`<button onclick="startLiveMeasure('${kind}', 'own')" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">${verb} avec mon capteur</button>`);
         if (fresh) out.push(`<button onclick="startLiveMeasure('${kind}', 'stream')" class="${btn} bg-emerald-600 hover:bg-emerald-500 text-white">${verb} via l'espace enseignant <span class="inline-block w-2 h-2 rounded-full bg-white animate-pulse align-middle"></span></button>`);
-        if (!out.length) return `<p class="text-[11px] text-amber-200">Pour mesurer avec le capteur : ouvrez cette page avec Chrome (Android ou ordinateur), ou demandez à votre enseignant d'appairer votre capteur dans son espace — un bouton « via l'espace enseignant » apparaîtra alors ici.</p>`;
+        if (!out.length) return '';   // pas de Bluetooth ni de diffusion enseignant : aucun bouton de mesure
         return `<div class="flex flex-wrap gap-2">${out.join('')}</div>`;
       };
 
@@ -1387,7 +1387,7 @@
     }
 
     // ===== Mon suivi : calendrier jour par jour (de la 1re à la dernière session) =====
-    let currentView = 'sessions', selectedDay = null;
+    let currentView = 'sessions', selectedDay = null, suiviOpp = '', suiviAct = '';
     // Couleurs propres au calendrier (distinctes des zones d'intensité) : gris, blanc, rose, violet
     // Médailles du jour (recommandations : 30 min pour un adulte, 60 min avant 18 ans)
     //  or : volume d'AP ET APMV atteignent la recommandation
@@ -1593,7 +1593,8 @@
       el.innerHTML = `<span class="inline-flex items-center gap-1.5">${k === 'none' ? '<span class="w-3 h-3 rounded-full border border-slate-500 inline-block"></span>' : medalSvg(k, 16)}<span>${esc(DAY_STATUS[k].label)}</span></span>`;
       el.classList.remove('hidden');
     }
-    function selectDay(key) { selectedDay = key; renderSuivi(); }
+    // toucher à nouveau le jour ou la semaine affichés ramène à la vue d'ensemble
+    function selectDay(key) { selectedDay = (key && key === selectedDay) ? null : key; renderSuivi(); }
 
     // Bilan d'une semaine (lundi → dimanche), limité à la période suivie
     function weekStats(days, mondayKey, first, last) {
@@ -1639,10 +1640,57 @@
         </div>`;
     }
 
+    // Vue d'ensemble (aucun jour ni semaine sélectionné) : jours actifs, sessions, puis AP et distance par opportunité
+    function sessionApSec(s) { const r = summarize(s); return r.z[1] + r.z[2] + r.z[3] + r.z[4] + (r.unknown || 0); }
+    function renderOverview(days, el) {
+      const active = Object.values(days).filter(x => x.status === 'gold').length;
+      const okOpp = x => !suiviOpp || (suiviOpp === '__none__' ? !x.opportunity : x.opportunity === suiviOpp);
+      const byOpp = sessions.filter(okOpp);
+      const acts = [...new Set(byOpp.map(x => x.activity).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+      if (suiviAct && suiviAct !== '__none__' && !acts.includes(suiviAct)) suiviAct = '';
+      const pool = byOpp.filter(x => !suiviAct || (suiviAct === '__none__' ? !x.activity : x.activity === suiviAct));
+      const ap = pool.reduce((a, x) => a + sessionApSec(x), 0);
+      const dist = pool.reduce((a, x) => a + ((gpsTotal(x) || {}).distance || 0), 0);
+      const used = OPPORTUNITIES.filter(o => sessions.some(x => x.opportunity === o.key));
+      const opt = (v, label, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
+      const sel = 'min-w-0 w-full bg-slate-950 border border-sky-500/50 rounded-lg px-2 py-2 text-xs text-slate-100 focus:outline-none focus:border-polar-500';
+      const cell = (label, val, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
+          <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${val}</div></div>`;
+      el.innerHTML = `
+        <div class="mt-2 p-3 rounded-xl border border-slate-700 bg-slate-900/60 space-y-2">
+          <div class="grid grid-cols-2 gap-2">
+            <select onchange="suiviOpp = this.value; suiviAct = ''; renderSuivi()" title="Opportunité d'activité physique" class="${sel}">
+              ${opt('', 'Opportunités', suiviOpp)}${used.map(o => opt(o.key, o.label, suiviOpp)).join('')}${sessions.some(x => !x.opportunity) ? opt('__none__', 'À compléter', suiviOpp) : ''}
+            </select>
+            <select onchange="suiviAct = this.value; renderSuivi()" title="Type d'activité" class="${sel}">
+              ${opt('', 'Activités', suiviAct)}${acts.map(a => opt(a, a, suiviAct)).join('')}${byOpp.some(x => !x.activity) ? opt('__none__', 'Non précisée', suiviAct) : ''}
+            </select>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${cell('Jours actifs', active, '#facc15')}
+            ${cell('Sessions', pool.length, '#94a3b8')}
+            ${cell("Durée totale d'AP", minTxt(ap), '#e2e8f0')}
+            ${cell('📍 Distance', kmTxt(dist), '#7dd3fc')}
+          </div>
+        </div>`;
+    }
+    function closeDetailBtn() {
+      return `<button onclick="selectDay(null)" title="Revenir à la vue d'ensemble" class="absolute top-2 right-2 w-7 h-7 rounded-full text-slate-400 hover:text-white hover:bg-slate-800">✕</button>`;
+    }
     function renderDayDetail(days) {
       const el = document.getElementById('dayDetail');
-      if (!el || !selectedDay) return;
-      if (selectedDay.startsWith('W:')) return renderWeekDetail(days, el);
+      if (!el) return;
+      if (!selectedDay) return renderOverview(days, el);
+      if (selectedDay.startsWith('W:')) { renderWeekDetail(days, el); return addCloseBtn(el); }
+      renderDayOnly(days, el); addCloseBtn(el);
+    }
+    function addCloseBtn(el) {
+      const box = el.firstElementChild;
+      if (!box) return;
+      box.classList.add('relative', 'pr-10');
+      box.insertAdjacentHTML('afterbegin', closeDetailBtn());
+    }
+    function renderDayOnly(days, el) {
       const x = days[selectedDay];
       const d = new Date(selectedDay + 'T00:00:00');
       const title = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
