@@ -421,7 +421,7 @@
         return `<button onclick="showBilan(${i})" data-i="${i}" class="sess w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 hover:border-slate-600">
           <div><div class="text-xs font-semibold">${d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} · ${hourTxt(d)}</div>
           <div class="text-[11px] mt-0.5">${s.opportunity ? `<span class="text-polar-400">${esc(sessionTypeText(s))}</span>` : TODO_BADGE}${isManual(s) ? ' ' + MANUAL_BADGE : ''}</div>
-          <div class="text-[11px] text-slate-400">Durée ${fmtUnits(r.total)}${isManual(s) ? '' : ` · moy ${r.avg} bpm`}${gpsTotal(s) ? ` · <span class="text-sky-300">📍 ${kmTxt(gpsTotal(s).distance)}</span>` : ''}</div></div>
+          <div class="text-[11px] text-slate-400">Durée ${fmtUnits(r.total)}${isManual(s) ? '' : ` · moy ${r.avg} bpm`}${gpsTotal(s) ? ` · <span class="text-sky-300" title="${gpsTotal(s).manual ? 'Distance saisie ou complétée à la main' : 'Distance mesurée par GPS'}">${distIcon(gpsTotal(s).manual)} ${kmTxt(gpsTotal(s).distance)}</span>` : ''}</div></div>
           <div class="text-right leading-tight shrink-0"><div class="text-[10px] text-slate-400">Activité physique</div><div class="font-bold text-sm text-slate-100 whitespace-nowrap">${fmtUnits(r.manual ? r.unknown : r.z[1] + r.active)}</div><div class="text-[11px] whitespace-nowrap" style="color:${r.manual ? '#94a3b8' : ZONES[2].color}">${r.manual ? 'intensité ?' : 'dont APMV ' + fmtUnits(r.active)}</div></div></button>`;
       }).join('');
       fitSessionList();
@@ -1446,7 +1446,7 @@
       // distance GPS rattachée aux sessions : comptée le jour du début de la session
       sessions.forEach((s, idx) => {
         const g = gpsTotal(s), key = dayKey(new Date(s.t0));
-        if (g && days[key]) days[key].distance = (days[key].distance || 0) + g.distance;
+        if (g && days[key]) { days[key].distance = (days[key].distance || 0) + g.distance; if (g.manual) days[key].distManual = true; }
       });
       Object.values(days).forEach(x => {
         x.distance = x.distance || 0;
@@ -1512,11 +1512,13 @@
       // Bouton récapitulatif de la semaine (lundi → dimanche), en bout de ligne
       const weekBtn = mondayKey => {
         const w = weekStats(days, mondayKey, first, last);
-        const sel = selectedDay === 'W:' + mondayKey ? 'ring-2 ring-white' : '';
+        const sel = selectedDay === 'W:' + mondayKey;
+        // case ronde (contour bleu, blanc si sélectionnée) pour la distinguer des jours
         return `<button onclick="selectDay('W:${mondayKey}')" title="Récapitulatif de la semaine"
-            class="aspect-square rounded-lg flex flex-col items-center justify-center bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/40 text-sky-100 ${sel}">
-            <span class="text-[13px] font-bold leading-none">${w.active}<span class="text-[9px] font-normal opacity-70">/${w.nbDays}</span></span>
-            <span class="text-[8px] leading-none mt-0.5 opacity-80">actifs</span>
+            class="aspect-square rounded-full flex flex-col items-center justify-center text-sky-100 hover:brightness-125"
+            style="background:rgba(14,165,233,.15);border:2px solid ${sel ? '#ffffff' : '#38bdf8'}">
+            <span class="text-[13px] font-bold leading-none">${w.active}J</span>
+            <span class="text-[8px] leading-none mt-0.5 opacity-80">${w.active > 1 ? 'Actifs' : 'Actif'}</span>
           </button>`;
       };
       const monthsHtml = months.map(m => {
@@ -1560,7 +1562,7 @@
           <span class="inline-flex items-center gap-2">Mes médailles : ${tally}</span>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[10px] text-slate-400">${legend}</div>
-        <p class="text-[10px] text-slate-500">Recommandations : ${recoTargetSec() / 60} min par jour${recoTargetSec() === 3600 ? ' (moins de 18 ans)' : ''}, en volume d'activité physique et en APMV. Sous la date : volume total d'activité physique du jour (toutes intensités sauf sédentaire) / dont APMV (activité physique modérée à vigoureuse), en minutes. Touchez un jour pour son récapitulatif, ou la case « Sem. » (jours actifs / jours de la semaine) pour celui de la semaine.</p>
+        <p class="text-[10px] text-slate-500">Recommandations : ${recoTargetSec() / 60} min par jour${recoTargetSec() === 3600 ? ' (moins de 18 ans)' : ''}, en volume d'activité physique et en APMV. Sous la date : volume total d'activité physique du jour (toutes intensités sauf sédentaire) / dont APMV (activité physique modérée à vigoureuse), en minutes. Distance d'une session : 📍 mesurée par GPS, ✍️ saisie ou complétée à la main (les totaux du jour et de la semaine restent en 📍). Touchez un jour pour son récapitulatif, ou le rond « Sem. » (nombre de jours actifs) pour celui de la semaine.</p>
         <div class="space-y-4">${monthsHtml}</div>
         <div id="dayDetail"></div>`;
       renderDayDetail(days);
@@ -1580,7 +1582,7 @@
         const stt = x ? x.status : 'none';
         w.count[stt]++;
         if (stt === 'gold') w.active++;
-        if (x) { w.totalAp += x.totalAp; w.apmv += x.apmv; w.sessions += x.sessions.length; w.distance += x.distance || 0; }
+        if (x) { w.totalAp += x.totalAp; w.apmv += x.apmv; w.sessions += x.sessions.length; w.distance += x.distance || 0; if (x.distManual) w.distManual = true; }
       }
       return w;
     }
@@ -1632,7 +1634,7 @@
       const links = x.sessions.map(i => {
         const t = new Date(sessions[i].t0);
         return `<button onclick="setView('sessions'); showBilan(${i}); document.getElementById('bilan').scrollIntoView({behavior:'smooth'})"
-          class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-[11px]">Session à ${hourTxt(t)}${sessionTypeText(sessions[i]) ? ' (' + esc(sessionTypeText(sessions[i])) + ')' : ''}${isManual(sessions[i]) ? ' · sans capteur' : ''}${gpsTotal(sessions[i]) ? ' · 📍 ' + kmTxt(gpsTotal(sessions[i]).distance) : ''}</button>`;
+          class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-[11px]">Session à ${hourTxt(t)}${sessionTypeText(sessions[i]) ? ' (' + esc(sessionTypeText(sessions[i])) + ')' : ''}${isManual(sessions[i]) ? ' · sans capteur' : ''}${gpsTotal(sessions[i]) ? ' · ' + distIcon(gpsTotal(sessions[i]).manual) + ' ' + kmTxt(gpsTotal(sessions[i]).distance) : ''}</button>`;
       }).join(' ');
       el.innerHTML = `
         <div class="mt-2 p-3 rounded-xl border border-slate-800 bg-slate-900/60 space-y-3">
@@ -1960,6 +1962,9 @@
       const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
       return 2 * R * Math.asin(Math.sqrt(h));
     }
+    // Symbole de distance : 📍 entièrement mesurée par GPS, ✍️ saisie ou complétée à la main
+    const DIST_GPS = '📍', DIST_MAN = '✍️';
+    function distIcon(manual) { return manual ? DIST_MAN : DIST_GPS; }
     function gpsRangeTxt(m) { return `de ${hourTxt(new Date(m.t0))} à ${hourTxt(new Date(m.t1))}`; }
     function sessionEnd(s) { return s.t0 + (isManual(s) ? (s.duration || 0) : (s.hr || []).length) * 1000; }
     // Session de rattachement : celle choisie, sinon la seule session qui chevauche la mesure
@@ -1971,7 +1976,7 @@
     function gpsOf(s) { return gpsMeasures.filter(m => gpsSessionId(m) === s.id); }
     function gpsTotal(s) {
       const l = gpsOf(s);
-      return l.length ? { distance: l.reduce((a, m) => a + (m.distance || 0), 0), moving: l.reduce((a, m) => a + (m.movingSec || 0), 0), gap: l.reduce((a, m) => a + (m.gapSec || 0), 0), n: l.length } : null;
+      return l.length ? { manual: l.some(m => m.manual), distance: l.reduce((a, m) => a + (m.distance || 0), 0), moving: l.reduce((a, m) => a + (m.movingSec || 0), 0), gap: l.reduce((a, m) => a + (m.gapSec || 0), 0), n: l.length } : null;
     }
     // Rattachements automatiques enregistrés en base (sans bloquer si l'écriture est refusée)
     async function persistGpsLinks() {
@@ -1995,7 +2000,7 @@
         typed.length ? `saisie (trajet connu)${typed.length > 1 || measured.length ? ' (' + kmTxt(typed.reduce((a, m) => a + (m.distance || 0), 0)) + ')' : ''}` : ''
       ].filter(Boolean).join(' + ');
       return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 p-2.5 rounded-xl border border-sky-500/40 bg-sky-500/10 text-xs">
-          <span class="font-semibold text-sky-200">📍 Distance : ${kmTxt(g.distance)}</span>
+          <span class="font-semibold text-sky-200">${distIcon(g.manual)} Distance : ${kmTxt(g.distance)}${g.manual ? ' <span class="font-normal text-slate-400">(complétée à la main)</span>' : ''}</span>
           <span class="text-slate-300">${detail}</span>
           ${measured.length ? `<span class="text-slate-300">vitesse moyenne (GPS) ${speedTxt(mDist, mMoving)}</span>` : ''}
           ${g.gap >= 5 ? `<span class="text-amber-300">coupure GPS ${fmtUnits(g.gap)} (distance non mesurée)</span>` : ''}

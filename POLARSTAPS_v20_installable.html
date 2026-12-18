@@ -3369,14 +3369,14 @@
     // sinon à la seule session du même utilisateur qui chevauche la mesure (même règle que l'appli utilisateur)
     function attachGpsDistances(list, gpsList) {
       const byProfile = {};
-      list.forEach(r => { r.gpsDistance = 0; const k = r.ref.parent.parent.id; (byProfile[k] = byProfile[k] || []).push(r); });
+      list.forEach(r => { r.gpsDistance = 0; r.distManual = false; const k = r.ref.parent.parent.id; (byProfile[k] = byProfile[k] || []).push(r); });
       const end = r => (r.t0 || 0) + (r.manual ? (r.duration || 0) : (r.hr || []).length) * 1000;
       gpsList.forEach(m => {
         const own = byProfile[m.ref.parent.parent.id] || [];
         let target = null;
         if (m.sessionId) target = own.find(r => r.ref.id === m.sessionId) || null;
         else { const over = own.filter(r => r.t0 < m.t1 && end(r) > m.t0); if (over.length === 1) target = over[0]; }
-        if (target) target.gpsDistance += m.distance || 0;
+        if (target) { target.gpsDistance += m.distance || 0; if (m.manual) target.distManual = true; }
       });
     }
     function kmTxt(m) { return (m / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' km'; }
@@ -3386,7 +3386,7 @@
       const avg = n.length ? Math.round(n.reduce((a, b) => a + b, 0) / n.length) : '--';
       const d = new Date(r.t0);
       const h = `${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')}`;
-      const km = r.gpsDistance ? ` · 📍 ${kmTxt(r.gpsDistance)}` : '';
+      const km = r.gpsDistance ? ` · ${r.distManual ? '✍️' : '📍'} ${kmTxt(r.gpsDistance)}` : '';   // ✍️ = distance saisie ou complétée à la main
       if (r.manual) return `${d.toLocaleDateString('fr-FR')} ${h} · ${fmtUnits(r.duration || 0)} · sans capteur (intensité ?)${km}`;
       return `${d.toLocaleDateString('fr-FR')} ${h} · ${fmtUnits((r.hr || []).length)} · moy ${avg} bpm${km}`;
     }
