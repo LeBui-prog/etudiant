@@ -1601,15 +1601,7 @@
           <div class="grid grid-cols-8 gap-1.5 max-w-lg">${head}${cells}</div></div>`;
       }).join('');
 
-      // Médailles : explication au survol (ordinateur) ou au toucher (téléphone)
-      const tally = ['gold', 'silver', 'bronze', 'choc', 'none'].map(k => `<button type="button" onclick="medalInfo('${k}')" title="${esc(DAY_STATUS[k].label)}"
-          class="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md hover:bg-slate-800">${k === 'none' ? '<span class="w-3 h-3 rounded-full border border-slate-500 inline-block"></span>' : medalSvg(k, 14)}<b>${count[k]}</b></button>`).join('');
-
       el.innerHTML = `
-        <div class="flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-slate-300">
-          <span class="inline-flex items-center gap-1 flex-wrap">Mes médailles : ${tally}</span>
-        </div>
-        <div id="medalInfo" class="hidden text-[11px] text-slate-300 px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700"></div>
         <div class="space-y-4">${monthsHtml}</div>
         <div id="dayDetail"></div>`;
       renderDayDetail(days);
@@ -1645,7 +1637,7 @@
     // Panneau récapitulatif commun (vue d'ensemble et semaine) :
     // menus Opportunités / Activités, puis jours actifs, jours sans AP, sessions, AP dont APMV, distance
     function filterSelect(onchange, title, optionsHtml, on) {
-      return `<select onchange="${onchange}" title="${title}" class="w-full min-w-0 bg-slate-950 border ${on ? 'border-sky-400' : 'border-sky-500/50'} rounded-lg pr-2 py-2 text-xs text-slate-100 focus:outline-none focus:border-polar-500">${optionsHtml}</select>`;
+      return `<select onchange="${onchange}" title="${title}" class="w-full min-w-0 bg-slate-950 border ${on ? 'border-sky-400' : 'border-sky-500/50'} rounded-lg pr-1 py-2 text-[11px] sm:text-xs text-slate-100 focus:outline-none focus:border-polar-500">${optionsHtml}</select>`;
     }
     function summaryPanel(days, dayKeys, sessList, head) {
       const keySet = new Set(dayKeys);
@@ -1659,30 +1651,39 @@
       const nb = dayKeys.length;
       const gold = dayKeys.filter(k => days[k] && days[k].status === 'gold').length;
       const none = dayKeys.filter(k => !days[k] || days[k].status === 'none').length;
+      const medals = { gold: 0, silver: 0, bronze: 0, choc: 0 };
+      dayKeys.forEach(k => { const st = days[k] && days[k].status; if (st in medals) medals[st]++; });
       const used = OPPORTUNITIES.filter(o => sessList.some(x => x.opportunity === o.key));
       const opt = (v, label, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
       const cell = (label, val, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
           <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${val}</div></div>`;
+      const small = (label, val, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg px-1 py-1.5 text-center min-w-0">
+          <div class="text-[9px] leading-tight whitespace-nowrap overflow-hidden text-ellipsis" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm leading-tight">${val}</div></div>`;
       return `
         <div class="mt-2 p-3 rounded-xl border ${head ? 'border-sky-500/40' : 'border-slate-700'} bg-slate-900/60 space-y-2">
           ${head || ''}
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid gap-1.5 items-stretch" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto">
+            ${small('Jours actifs', gold, '#facc15')}
+            ${small('Jours sans AP', none, '#94a3b8')}
+            <div class="bg-slate-950/60 border border-slate-800 rounded-lg px-1 py-1 flex items-center gap-1 text-[11px] text-slate-200" title="Touchez une médaille pour son explication">
+              ${['gold', 'silver', 'bronze', 'choc'].map(k => `<button type="button" onclick="medalInfo('${k}')" title="${esc(DAY_STATUS[k].label)}"
+                class="inline-flex items-center gap-0.5 px-0.5 rounded hover:bg-slate-800">${medalSvg(k, 14)}<b>${medals[k]}</b></button>`).join('')}
+            </div>
+          </div>
+          <div id="medalInfo" class="hidden text-[11px] text-slate-300 px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700"></div>
+          <div class="grid gap-2 items-stretch" style="grid-template-columns:1fr 1fr auto">
             ${filterSelect("suiviOpp = this.value; suiviAct = ''; renderSuivi()", "Opportunité d'activité physique",
               opt('', 'Opportunités', suiviOpp) + used.map(o => opt(o.key, o.label, suiviOpp)).join('') + (sessList.some(x => !x.opportunity) ? opt('__none__', 'À compléter', suiviOpp) : ''), !!suiviOpp)}
             ${filterSelect('suiviAct = this.value; renderSuivi()', "Type d'activité",
               opt('', 'Activités', suiviAct) + acts.map(a => opt(a, a, suiviAct)).join('') + (byOpp.some(x => !x.activity) ? opt('__none__', 'Non précisée', suiviAct) : ''), !!suiviAct)}
-          </div>
-          <div class="grid grid-cols-3 gap-2">
-            ${cell('Jours actifs', gold, '#facc15')}
-            ${cell('Jours sans AP', none, '#94a3b8')}
-            ${cell('Sessions', pool.length, '#94a3b8')}
+            <div class="bg-slate-950/60 border border-slate-800 rounded-lg px-2 py-1 text-center min-w-[3.5rem] flex flex-col justify-center">
+              <div class="text-[10px] text-slate-400 leading-tight">Sessions</div><div class="font-mono font-bold text-sm leading-tight">${pool.length}</div></div>
           </div>
           <div class="grid grid-cols-2 gap-2">
             ${cell("Durée totale d'AP", minTxt(ap), '#e2e8f0')}
             ${cell('dont APMV', minTxt(apmv), ZONES[2].color)}
           </div>
           ${cell('📍 Distance', kmTxt(dist), '#7dd3fc')}
-          ${suiviOpp || suiviAct ? '<p class="text-[10px] text-slate-500">Les jours actifs et sans AP portent sur toute l\'activité de la journée, quel que soit le filtre.</p>' : ''}
         </div>`;
     }
     function renderWeekDetail(days, el) {
@@ -1696,10 +1697,8 @@
       const end = new Date(d1); end.setDate(end.getDate() + 1);
       const sessList = sessions.filter(x => x.t0 >= d0.getTime() && x.t0 < end.getTime());
       const fmt = d => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
-      const tally = ['gold', 'silver', 'bronze', 'choc'].map(k => `<span class="inline-flex items-center gap-0.5">${medalSvg(k, 16)}<b>${w.count[k]}</b></span>`).join(' ');
       const head = `<div class="flex flex-wrap items-center justify-between gap-2">
             <div class="font-semibold text-sm">Semaine du ${fmt(d0)} au ${fmt(d1)} ${d1.getFullYear()}</div>
-            <div class="text-[11px] text-slate-300 inline-flex items-center gap-2">${tally}</div>
           </div>${w.nbDays < 7 ? `<p class="text-[10px] text-slate-500">Semaine incomplète : ${w.nbDays} jour(s) dans la période suivie.</p>` : ''}`;
       el.innerHTML = summaryPanel(days, dayKeys, sessList, head);
     }
