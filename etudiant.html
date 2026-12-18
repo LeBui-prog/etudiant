@@ -129,11 +129,22 @@
         <h3 class="font-bold text-sm">Récupérer mes séances</h3>
         <button onclick="closeImport()" class="text-slate-400 text-lg leading-none px-2">✕</button>
       </div>
-      <p class="text-[11px] text-slate-400">Allumez votre capteur, puis cliquez sur « Lire mon capteur ». Fonctionne avec Chrome sur Android ou sur ordinateur (pas avec Safari sur iPhone).</p>
+      <p class="text-[11px] text-slate-400">Allumez votre capteur, puis cliquez sur « Lire mon capteur ». Fonctionne avec Chrome sur Android ou sur ordinateur, et avec l'appli gratuite <b>Bluefy</b> sur iPhone et iPad (pas avec Safari).</p>
       <div id="noBluetooth" class="hidden text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 leading-snug">
-        Ce navigateur ne permet pas de lire un capteur Bluetooth. Sur iPhone et iPad, aucun navigateur ne le permet (même Chrome).
-        Ouvrez ce lien avec <b>Chrome sur un téléphone Android</b> ou sur un <b>ordinateur</b> (Windows, Mac, Chromebook) : copiez l'adresse de cette page
-        ou scannez à nouveau votre QR code. Vous pouvez aussi rapporter votre capteur au prochain cours.
+        <div id="noBtIos" class="hidden space-y-2">
+          <div>Safari (et Chrome sur iPhone) ne permettent pas de lire un capteur Bluetooth. Sur iPhone et iPad :</div>
+          <ol class="list-decimal ml-4 space-y-0.5">
+            <li>installez l'appli gratuite <b>Bluefy – Web BLE Browser</b> depuis l'App Store ;</li>
+            <li>copiez votre lien personnel ci-dessous, puis collez-le dans la barre d'adresse de Bluefy ;</li>
+            <li>ajoutez la page en favori dans Bluefy pour la retrouver la prochaine fois.</li>
+          </ol>
+          <button onclick="copyMyLink(this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100">Copier mon lien</button>
+        </div>
+        <div id="noBtOther" class="hidden">
+          Ce navigateur ne permet pas de lire un capteur Bluetooth.
+          Ouvrez ce lien avec <b>Chrome</b> sur un téléphone Android ou sur un <b>ordinateur</b> (Windows, Mac, Chromebook) : copiez l'adresse de cette page
+          ou scannez à nouveau votre QR code. Vous pouvez aussi rapporter votre capteur au prochain cours.
+        </div>
       </div>
       <div class="flex items-center gap-2">
         <button id="readBtn" onclick="readMySensor()" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold">Lire mon capteur</button>
@@ -1179,7 +1190,17 @@
         </div>
 
         <div id="pfStatus" class="text-[11px] text-slate-400"></div>
-        <p class="text-[10px] text-slate-500">L'âge, la FC max et la FC min au réveil s'appliquent aussi à vos sessions passées, qui sont recalculées. Sans FC min au réveil, chaque session garde la FC de repos enregistrée avec elle.</p>`;
+        <p class="text-[10px] text-slate-500">L'âge, la FC max et la FC min au réveil s'appliquent aussi à vos sessions passées, qui sont recalculées. Sans FC min au réveil, chaque session garde la FC de repos enregistrée avec elle.</p>
+
+        <div class="p-3 rounded-xl border border-slate-700 bg-slate-950/40 space-y-2">
+          <div class="text-xs font-semibold text-slate-200">🔗 Mon lien personnel</div>
+          <div class="font-mono text-[11px] text-sky-200 break-all select-all bg-slate-950 border border-slate-800 rounded-lg p-2">${esc(myLink())}</div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="copyMyLink(this)" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Copier mon lien</button>
+            <span class="text-[11px] text-slate-500">Pour ouvrir votre espace sur un autre appareil ou navigateur (par exemple Bluefy sur iPhone).</span>
+          </div>
+          <p class="text-[10px] text-amber-200/80">Ce lien donne accès à votre espace : ne le partagez pas.</p>
+        </div>`;
     }
 
     // Zones d'intensité personnelles (méthode de la FC de réserve) : affichées seulement si la FC min est connue
@@ -1887,7 +1908,7 @@
             <input id="manM" type="number" min="0" max="59" value="30" class="${inp} w-16"> min
           </div>
         </div>
-        <label class="block text-[11px] text-slate-400">📏 Distance parcourue (facultatif, trajet connu)
+        <label class="block text-[11px] text-slate-400">✍️ Distance parcourue (facultatif, trajet connu)
           <div class="flex items-center gap-2 mt-1"><input id="manKm" type="text" inputmode="decimal" placeholder="ex. 3,5" class="${inp} w-24"> km</div>
         </label>
         <p id="manErr" class="text-[11px] text-rose-300"></p>
@@ -1997,7 +2018,7 @@
     function gpsLineHtml(s) {
       const g = gpsTotal(s);
       const idx = sessions.indexOf(s);
-      const addBtn = `<button onclick="addKnownDistance(${idx})" class="text-[11px] px-2 py-1 rounded-lg border border-sky-500/40 text-sky-200 hover:bg-sky-500/10" title="Distance d'un trajet connu, sans utiliser le GPS">📏 + distance</button>`;
+      const addBtn = `<button onclick="addKnownDistance(${idx})" class="text-[11px] px-2 py-1 rounded-lg border border-sky-500/40 text-sky-200 hover:bg-sky-500/10" title="Distance d'un trajet connu, sans utiliser le GPS">✍️ + distance</button>`;
       if (!g) return `<div class="flex justify-end">${addBtn}</div>`;
       const list = gpsOf(s).sort((a, b) => a.t0 - b.t0);
       const measured = list.filter(m => !m.manual), typed = list.filter(m => m.manual);
@@ -2279,6 +2300,9 @@
       const ok = !!navigator.bluetooth;
       document.getElementById('readBtn').classList.toggle('hidden', !ok);
       document.getElementById('noBluetooth').classList.toggle('hidden', ok);
+      const ios = devicePlatform().ios;
+      document.getElementById('noBtIos').classList.toggle('hidden', !ios);
+      document.getElementById('noBtOther').classList.toggle('hidden', ios);
     }
     async function closeImport() { if (busy) return; await release(); document.getElementById('importModal').classList.add('hidden'); importStatus(''); }
 
@@ -2498,7 +2522,7 @@
         text = `<ol class="list-decimal ml-4 space-y-0.5">
             <li>Copiez votre lien (il vous sera peut-être demandé à la première ouverture).</li>
             <li>Touchez le bouton <b>Partager</b> <span class="font-mono">⬆︎</span> de Safari, puis <b>« Sur l'écran d'accueil »</b>.</li></ol>
-          <p class="mt-1 text-slate-400">Sur iPhone et iPad, la FC en direct s'affiche quand votre capteur est connecté à l'espace enseignant. Pour récupérer les séances de votre capteur, utilisez Chrome sur un ordinateur ou un téléphone Android.</p>`;
+          <p class="mt-1 text-slate-400">Sur iPhone et iPad, la FC en direct s'affiche quand votre capteur est connecté à l'espace enseignant. Pour récupérer les séances de votre capteur, ouvrez votre lien dans l'appli gratuite <b>Bluefy</b> (App Store) : Safari ne gère pas le Bluetooth.</p>`;
         actions = copyBtn;
       } else if (deferredInstall) {
         title = 'Installer My STAPS Polar';
