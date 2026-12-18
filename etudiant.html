@@ -378,21 +378,24 @@
       const sel = 'bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-polar-500';
       const opt = (v, label, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label)}</option>`;
       const monthLabel = k => { const [y, m] = k.split('-'); const t = new Date(+y, +m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); };
+      const sel3 = sel.replace('px-2 ', 'px-1.5 sm:px-2 ').replace('text-xs', 'text-[11px] sm:text-xs') + ' flex-1 min-w-0 sm:flex-none sm:w-auto sm:max-w-[13rem]';   // les 3 filtres sur une ligne, même sur téléphone
       box.innerHTML = `
-        <select onchange="setSessFilter('period', this.value)" class="${sel}" title="Période">
-          ${opt('all', 'Toutes les dates', sessFilter.period)}${opt('7d', '7 derniers jours', sessFilter.period)}${opt('30d', '30 derniers jours', sessFilter.period)}
+        <div class="flex gap-2 w-full sm:w-auto">
+        <select onchange="setSessFilter('period', this.value)" class="${sel3}" title="Période">
+          ${opt('all', 'Dates', sessFilter.period)}${opt('7d', '7 derniers jours', sessFilter.period)}${opt('30d', '30 derniers jours', sessFilter.period)}
           ${months.map(k => opt(k, monthLabel(k), sessFilter.period)).join('')}
         </select>
-        <select onchange="setSessFilter('opportunity', this.value)" class="${sel}" title="Opportunité d'activité physique">
-          ${opt('', 'Toutes les opportunités', sessFilter.opportunity)}${OPPORTUNITIES.filter(o => poolOpp.some(x => x.opportunity === o.key)).map(o => opt(o.key, o.label, sessFilter.opportunity)).join('')}${poolOpp.some(x => !x.opportunity) ? opt('__none__', 'À compléter', sessFilter.opportunity) : ''}
+        <select onchange="setSessFilter('opportunity', this.value)" class="${sel3}" style="flex-grow:1.4" title="Opportunité d'activité physique">
+          ${opt('', 'Opportunités', sessFilter.opportunity)}${OPPORTUNITIES.filter(o => poolOpp.some(x => x.opportunity === o.key)).map(o => opt(o.key, o.label, sessFilter.opportunity)).join('')}${poolOpp.some(x => !x.opportunity) ? opt('__none__', 'À compléter', sessFilter.opportunity) : ''}
         </select>
-        <select onchange="setSessFilter('activity', this.value)" class="${sel}" title="Type d'activité">
-          ${opt('', 'Toutes les activités', sessFilter.activity)}${acts.map(a => opt(a, a, sessFilter.activity)).join('')}${hasNoAct ? opt('__none__', 'Activité non précisée', sessFilter.activity) : ''}
+        <select onchange="setSessFilter('activity', this.value)" class="${sel3}" title="Type d'activité">
+          ${opt('', 'Activités', sessFilter.activity)}${acts.map(a => opt(a, a, sessFilter.activity)).join('')}${hasNoAct ? opt('__none__', 'Activité non précisée', sessFilter.activity) : ''}
         </select>
+        </div>
         ${sessions.some(isManual) || sessFilter.kind ? `<select onchange="setSessFilter('kind', this.value)" class="${sel}" title="Avec ou sans capteur">
-          ${opt('', 'Avec et sans capteur', sessFilter.kind)}${opt('capteur', 'Avec capteur', sessFilter.kind)}${opt('manuel', 'Sans capteur', sessFilter.kind)}
+          ${opt('', 'Capteur', sessFilter.kind)}${opt('capteur', 'Avec capteur', sessFilter.kind)}${opt('manuel', 'Sans capteur', sessFilter.kind)}
         </select>` : ''}
-        <span class="text-[11px] text-slate-400">${shown} session(s) affichée(s) sur ${sessions.length}</span>
+        <span class="text-[11px] text-slate-400">${shown} session${shown > 1 ? 's' : ''}</span>
         ${sessFilter.period !== 'all' || sessFilter.opportunity || sessFilter.activity || sessFilter.kind ? `<button onclick="sessFilter.period='all'; sessFilter.opportunity=''; sessFilter.activity=''; sessFilter.kind=''; renderSessionList()" class="text-[11px] text-polar-400 hover:text-polar-300 underline">Effacer les filtres</button>` : ''}`;
       box.classList.remove('hidden');
     }
@@ -1182,10 +1185,6 @@
             <button onclick="saveProfil({ fcMaxMeasured: parseInt(document.getElementById('pfMax').value, 10) || 0 })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
             <span class="text-[11px] text-slate-500">Si la case « mesurée » est remplie, c'est elle qui est utilisée ; videz-la pour revenir à la valeur théorique.</span>
           </div>
-          <div class="text-[11px] text-amber-100 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 leading-snug">
-            Une mesure de FC max demande un <b>effort maximal</b> (test progressif jusqu'à épuisement, par exemple un test de terrain encadré en cours),
-            après un échauffement et seulement si vous êtes en bonne santé. La valeur la plus haute atteinte pendant l'enregistrement est retenue.
-          </div>
           ${measureBtns('max', 'Enregistrer ma FC max')}
         </div>
 
@@ -1578,8 +1577,6 @@
 
       el.innerHTML = `
         <div class="flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-slate-300">
-          <span>Du <b>${first.toLocaleDateString('fr-FR')}</b> au <b>${last.toLocaleDateString('fr-FR')}</b> · ${all.length} jour(s)</span>
-          <span>${sessions.length} session(s) · Durée totale d'AP ${minTxt(totalAp)} dont ${minTxt(totalApmv)} d'AP modérée à vigoureuse</span>
           <span class="inline-flex items-center gap-1 flex-wrap">Mes médailles : ${tally}</span>
         </div>
         <div id="medalInfo" class="hidden text-[11px] text-slate-300 px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700"></div>
