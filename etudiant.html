@@ -615,6 +615,7 @@
       if (!confirm(`Supprimer définitivement la session du ${label} ?\n\nElle sera effacée de la base : de vos bilans, de votre suivi et de l'espace de votre enseignant. Cette action est irréversible.`)) return;
       try {
         await db.collection('profiles').doc(code).collection('sessions').doc(s.id).delete();
+        for (const m of gpsMeasures.filter(x => x.manual && x.sessionId === s.id)) { try { await gpsRef().doc(m.id).delete(); } catch (e) {} }
         window.__openSessionId = null;
         await loadSessions();
         if (!sessions.length) document.getElementById('bilan').classList.add('hidden');
@@ -1605,7 +1606,7 @@
             ${cell("Durée totale d'AP", minTxt(w.totalAp), '#e2e8f0')}
             ${cell('dont APMV', minTxt(w.apmv), ZONES[2].color)}
             ${cell('Sessions', w.sessions, '#94a3b8')}
-            ${w.distance ? cell('📍 Distance (GPS)', kmTxt(w.distance), '#7dd3fc') : ''}
+            ${w.distance ? cell('📍 Distance', kmTxt(w.distance), '#7dd3fc') : ''}
           </div>
           ${w.nbDays < 7 ? `<p class="text-[10px] text-slate-500">Semaine incomplète : ${w.nbDays} jour(s) dans la période suivie.</p>` : ''}
         </div>`;
@@ -1646,7 +1647,7 @@
             ${cell('Forte et très forte intensité', x.vigorous, ZONES[3].color)}
             ${x.unknown ? cell('Intensité ? (sans capteur)', x.unknown, '#94a3b8') : ''}
             ${x.distance ? `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
-              <div class="text-[10px] text-sky-300">📍 Distance (GPS)</div><div class="font-mono font-bold text-sm">${kmTxt(x.distance)}</div></div>` : ''}
+              <div class="text-[10px] text-sky-300">📍 Distance</div><div class="font-mono font-bold text-sm">${kmTxt(x.distance)}</div></div>` : ''}
             <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
               <div class="text-[10px] text-slate-400">Sessions</div><div class="font-mono font-bold text-sm">${x.sessions.length}</div></div>
           </div>
@@ -1877,6 +1878,9 @@
             <input id="manM" type="number" min="0" max="59" value="30" class="${inp} w-16"> min
           </div>
         </div>
+        <label class="block text-[11px] text-slate-400">📏 Distance parcourue (facultatif, trajet connu)
+          <div class="flex items-center gap-2 mt-1"><input id="manKm" type="text" inputmode="decimal" placeholder="ex. 3,5" class="${inp} w-24"> km</div>
+        </label>
         <p id="manErr" class="text-[11px] text-rose-300"></p>
         <div class="flex justify-end gap-2">
           <button onclick="document.getElementById('manualModal').classList.add('hidden')" class="px-3 py-2 bg-slate-800 rounded-lg text-xs">Annuler</button>
@@ -1909,6 +1913,10 @@
       const t0 = new Date(`${date}T${time}:00`).getTime();
       if (!Number.isFinite(t0)) return err('Date ou heure invalide.');
       const id = `m${t0}`;
+      const kmRaw = (document.getElementById('manKm').value || '').trim();
+      const meters = kmRaw ? parseKm(kmRaw) : 0;
+      if (kmRaw && !meters) return err('Distance invalide : un nombre de km entre 0 et 500 (par exemple 3,5).');
+      if (meters && window.__manGpsId) return err('Une mesure GPS est déjà choisie pour cette session : laissez la distance vide.');
       document.getElementById('manSave').disabled = true;
       try {
         await db.collection('profiles').doc(code).collection('sessions').doc(id).set({
@@ -1919,6 +1927,7 @@
         });
         document.getElementById('manualModal').classList.add('hidden');
         window.__openSessionId = id;
+        if (meters) { try { await saveKnownDistance({ id, t0, manual: true, duration }, meters); } catch (e) { studentToast('Session ajoutée, mais la distance n\'a pas pu être enregistrée.'); } }
         if (window.__manGpsId) { try { await gpsRef().doc(window.__manGpsId).update({ sessionId: id }); const g = gpsMeasures.find(x => x.id === window.__manGpsId); if (g) g.sessionId = id; } catch (e) {} window.__manGpsId = null; }
         setView('sessions');
         await loadSessions();
@@ -1972,21 +1981,61 @@
         if (sid) { m.sessionId = sid; try { await gpsRef().doc(m.id).update({ sessionId: sid }); } catch (e) {} }
       }
     }
+    // Bandeau distance du bilan : mesures GPS et distances saisies (trajet connu), + ajout d'une distance
     function gpsLineHtml(s) {
       const g = gpsTotal(s);
-      if (!g) return '';
+      const idx = sessions.indexOf(s);
+      const addBtn = `<button onclick="addKnownDistance(${idx})" class="text-[11px] px-2 py-1 rounded-lg border border-sky-500/40 text-sky-200 hover:bg-sky-500/10" title="Distance d'un trajet connu, sans utiliser le GPS">📏 + distance</button>`;
+      if (!g) return `<div class="flex justify-end">${addBtn}</div>`;
+      const list = gpsOf(s).sort((a, b) => a.t0 - b.t0);
+      const measured = list.filter(m => !m.manual), typed = list.filter(m => m.manual);
+      const mDist = measured.reduce((a, m) => a + (m.distance || 0), 0), mMoving = measured.reduce((a, m) => a + (m.movingSec || 0), 0);
+      const detail = [
+        measured.length ? `GPS ${measured.map(gpsRangeTxt).join(' et ')}${list.length > 1 ? ' (' + kmTxt(mDist) + ')' : ''}` : '',
+        typed.length ? `saisie (trajet connu)${typed.length > 1 || measured.length ? ' (' + kmTxt(typed.reduce((a, m) => a + (m.distance || 0), 0)) + ')' : ''}` : ''
+      ].filter(Boolean).join(' + ');
       return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 p-2.5 rounded-xl border border-sky-500/40 bg-sky-500/10 text-xs">
-          <span class="font-semibold text-sky-200">📍 Distance (GPS) : ${kmTxt(g.distance)}</span>
-          <span class="text-slate-300">mesurée ${gpsOf(s).sort((a, b) => a.t0 - b.t0).map(gpsRangeTxt).join(' et ')}</span>
-          <span class="text-slate-300">vitesse moyenne ${speedTxt(g.distance, g.moving)}</span>
+          <span class="font-semibold text-sky-200">📍 Distance : ${kmTxt(g.distance)}</span>
+          <span class="text-slate-300">${detail}</span>
+          ${measured.length ? `<span class="text-slate-300">vitesse moyenne (GPS) ${speedTxt(mDist, mMoving)}</span>` : ''}
           ${g.gap >= 5 ? `<span class="text-amber-300">coupure GPS ${fmtUnits(g.gap)} (distance non mesurée)</span>` : ''}
-          <span class="ml-auto">${gpsOf(s).map(m => `<button onclick="unlinkGps('${m.id}')" class="text-[11px] text-slate-400 hover:text-slate-200 underline">détacher${g.n > 1 ? ' ' + kmTxt(m.distance) : ''}</button>`).join(' ')}</span>
+          <span class="ml-auto flex flex-wrap items-center gap-2">
+            ${list.map(m => m.manual
+              ? `<button onclick="deleteGps('${m.id}')" class="text-[11px] text-slate-400 hover:text-rose-300 underline">supprimer${list.length > 1 ? ' ' + kmTxt(m.distance) + ' saisis' : ' la distance'}</button>`
+              : `<button onclick="unlinkGps('${m.id}')" class="text-[11px] text-slate-400 hover:text-slate-200 underline">détacher${list.length > 1 ? ' ' + kmTxt(m.distance) + ' GPS' : ''}</button>`).join(' ')}
+            ${addBtn}
+          </span>
         </div>`;
+    }
+    // Distance d'un trajet connu, saisie sans GPS ; enregistrée comme une mesure « saisie » rattachée à la session
+    function parseKm(v) {
+      const km = parseFloat(String(v || '').replace(',', '.').replace(/[^0-9.]/g, ''));
+      return Number.isFinite(km) && km > 0 && km <= 500 ? Math.round(km * 1000) : null;
+    }
+    async function saveKnownDistance(s, meters) {
+      const now = Date.now();
+      const m = { t0: s.t0, t1: Math.max(s.t0, sessionEnd(s)), distance: meters, movingSec: 0, gapSec: 0, accMean: 0, sessionId: s.id, savedAt: now, manual: true };
+      const id = 'd' + now;
+      await gpsRef().doc(id).set(m);
+      gpsMeasures.unshift({ id, ...m });
+    }
+    async function addKnownDistance(i) {
+      const s = sessions[i];
+      if (!s) return;
+      const v = prompt("Distance parcourue pendant cette session (en km, par exemple 3,5) :");
+      if (v === null) return;
+      const meters = parseKm(v);
+      if (!meters) { alert('Distance invalide : indiquez un nombre de km entre 0 et 500 (par exemple 3,5).'); return; }
+      try {
+        await saveKnownDistance(s, meters);
+        window.__openSessionId = s.id; renderSessionList();
+        studentToast(`✓ Distance ajoutée : ${kmTxt(meters)}`);
+      } catch (e) { alert('Enregistrement impossible : ' + (e.code || e.message)); }
     }
     function renderGpsPending() {
       const box = document.getElementById('gpsPending');
       if (!box) return;
-      const pend = gpsMeasures.filter(m => !gpsSessionId(m));
+      const pend = gpsMeasures.filter(m => !m.manual && !gpsSessionId(m));
       if (!pend.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
       const sel = 'bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-100 max-w-[14rem]';
       box.innerHTML = `<div class="rounded-xl border border-sky-500/40 bg-sky-500/5 p-3 space-y-2">
@@ -2017,7 +2066,7 @@
       catch (e) { alert('Opération impossible : ' + (e.code || e.message)); }
     }
     async function deleteGps(id) {
-      if (!confirm('Supprimer définitivement cette mesure GPS ?')) return;
+      if (!confirm('Supprimer définitivement cette distance ?')) return;
       try { await gpsRef().doc(id).delete(); gpsMeasures = gpsMeasures.filter(x => x.id !== id); renderSessionList(); }
       catch (e) { alert('Suppression impossible : ' + (e.code || e.message)); }
     }
