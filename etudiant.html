@@ -879,8 +879,10 @@
             const repaired = d.pair !== streamData.pair && outOfSession;                        // capteur réappairé hors session
             const resumed = outOfSession && d.t - streamData.t > STREAM_STALE_MS;               // diffusion reprise après une coupure
             const started = d.phase === 'MAIN_SESSION' && streamData.phase !== 'MAIN_SESSION';  // début de session
-            const waiting = d.phase === 'INACTIVE' && streamData.phase === 'FINISHED';          // nouvelle session préparée
-            if (repaired || resumed || started || waiting) streamSeries = [];
+            const ended = d.phase !== 'MAIN_SESSION' && streamData.phase === 'MAIN_SESSION';   // fin de session : résumé, puis attente
+            if (repaired || resumed || started || ended) streamSeries = [];
+            if (ended) streamEnded = { elapsed: streamData.elapsed || 0, z: (streamData.z || [0, 0, 0, 0, 0]).slice(), at: Date.now() };
+            if (started || repaired) streamEnded = null;
           }
           if (d && d.hr > 0 && (!streamData || d.t !== streamData.t)) {
             streamSeries.push({ t: d.t, hr: d.hr });
@@ -897,6 +899,8 @@
       } catch (e) { console.warn('Diffusion indisponible', e); }
     }
 
+    let streamEnded = null;                 // dernière session terminée (résumé affiché 2 min)
+    const STREAM_END_SHOW_MS = 120000;
     function streamFresh() { return !!(streamData && Date.now() - streamData.t < STREAM_STALE_MS); }
 
     function updateLiveBadge() {
@@ -1132,11 +1136,16 @@
       } else if (streamFresh()) {
         source = "Capteur connecté par l'enseignant";
         var prov = !!streamData.prov; hr = prov ? null : (streamData.hr || null);
-        elapsed = streamData.phase === 'MAIN_SESSION' || streamData.phase === 'FINISHED' ? streamData.elapsed || 0 : 0;
-        z = streamData.z || z;
+        // hors session : résumé de la session qui vient de finir pendant 2 min, puis attente (chrono et zones à zéro)
+        const inSession = streamData.phase === 'MAIN_SESSION';
+        const recent = !inSession && streamEnded && Date.now() - streamEnded.at < STREAM_END_SHOW_MS ? streamEnded : null;
+        elapsed = inSession ? streamData.elapsed || 0 : (recent ? recent.elapsed : 0);
+        z = inSession ? (streamData.z || z) : (recent ? recent.z : z);
+        if (recent) var endBanner = `<div class="p-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-[12px] text-emerald-100">
+            <b>Session terminée</b> : durée ${fmtUnits(recent.elapsed)} · APMV ${fmtUnits(recent.z[2] + recent.z[3] + recent.z[4])}</div>`;
         series = streamSeries.map(x => x.hr);
         state = streamData.preSession ? 'Mesure de la FC de repos en cours (assis, sans bouger ni parler)'
-          : ({ MAIN_SESSION: 'Session en cours', FINISHED: 'Session terminée', INACTIVE: 'En attente du démarrage de la session' }[streamData.phase] || '');
+          : (recent ? 'Session terminée' : ({ MAIN_SESSION: 'Session en cours', FINISHED: 'En attente du démarrage de la session', INACTIVE: 'En attente du démarrage de la session' }[streamData.phase] || ''));
       }
 
       const choose = !own && !streamFresh();
@@ -1176,7 +1185,7 @@
       const shareRow = own && own.ch && !readOnly ? `<label class="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
           <input type="checkbox" ${shareEnabled() ? 'checked' : ''} onchange="setShare(this.checked)" class="w-4 h-4 accent-rose-600">
           <span>Partager ma FC en direct avec mon enseignant${shareEnabled() ? (window.__upError ? ` <span class="text-rose-300">(envoi refusé : ${esc(window.__upError)})</span>` : ' <span class="text-emerald-400">· partagée</span>') : ''}</span></label>` : '';
-      el.innerHTML = `${msg}${shareRow}
+      el.innerHTML = `${msg}${typeof endBanner !== 'undefined' && endBanner ? endBanner : ''}${shareRow}
         <div class="flex items-center justify-between text-[11px]">
           <span class="text-slate-400">${esc(source)}</span>
           <span class="font-semibold ${state === 'Session en cours' ? 'text-emerald-400' : 'text-slate-300'}">${esc(state)}</span>

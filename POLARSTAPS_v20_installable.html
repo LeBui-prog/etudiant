@@ -306,6 +306,10 @@
             <i data-lucide="file-text" class="w-4 h-4"></i>
             <span>Exporter PDF</span>
           </button>
+          <button id="deleteBilanButton" onclick="deleteBilan()" class="bg-slate-800 hover:bg-rose-900/60 text-rose-300 border border-slate-700 hover:border-rose-500/40 px-3.5 py-2 rounded-xl text-xs font-semibold shadow transition flex items-center space-x-1.5" title="Retirer ce bilan de l'écran">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            <span id="deleteBilanText">Supprimer</span>
+          </button>
         </div>
       </div>
 
@@ -2101,8 +2105,23 @@
       });
     }
 
-    function resetEntireSession() {
-      if (!confirm("Réinitialiser la séance ? Les données de séance affichées (courbes, bilan, chronomètre) seront effacées. Les capteurs restent connectés et les informations des utilisateurs (âge, FC de repos…) sont conservées.")) return;
+    // Signature du bilan affiché : sert à savoir s'il a été sauvegardé
+    function bilanKey() {
+      return state.students.map(st => `${st.studentNumber}:${st.startEpoch || ''}:${(st.history || []).length}`).sort().join('|');
+    }
+    // Bouton « Supprimer » du bilan : le retire de l'écran (rien n'est effacé de la base)
+    function deleteBilan() {
+      const fromBase = state.students.length > 0 && state.students.every(s => s.importSource === 'base');
+      const saved = fromBase || (state.savedBilanKey && state.savedBilanKey === bilanKey());
+      if (!fromBase && !confirm(saved
+        ? "Retirer ce bilan de l'écran ? Il est sauvegardé dans la base : vous pourrez le rouvrir depuis « Base »."
+        : "Supprimer ce bilan ? Il n'a pas été sauvegardé : ses données seront définitivement perdues.")) return;
+      resetEntireSession(true);
+      showToast(fromBase || saved ? 'Bilan retiré de l\'écran (conservé dans la base).' : 'Bilan supprimé.', 'info');
+    }
+
+    function resetEntireSession(skipConfirm) {
+      if (skipConfirm !== true && !confirm("Réinitialiser la séance ? Les données de séance affichées (courbes, bilan, chronomètre) seront effacées. Les capteurs restent connectés et les informations des utilisateurs (âge, FC de repos…) sont conservées.")) return;
 
       purgeImportedStudents();   // les utilisateurs issus d'un import ne sont pas conservés comme capteurs connectés
       // Efface uniquement les données de séance ; capteurs et profils sont conservés
@@ -2133,7 +2152,8 @@
       updateLiveChart();
       updatePhysioFrame();
       showLiveSection();
-      showToast('Séance réinitialisée : capteurs et profils conservés.', 'info');
+      state.savedBilanKey = '';
+      if (skipConfirm !== true) showToast('Séance réinitialisée : capteurs et profils conservés.', 'info');
     }
 
     // ===== Import de séances au format CSV Polar Flow (un fichier = un utilisateur) =====
@@ -3483,6 +3503,7 @@
         }
       }
       if (saved.length) showToast(`${saved.length} session(s) sauvegardée(s) dans la base.`, 'success');
+      if ((saved.length || already.length) && !missing.length) state.savedBilanKey = bilanKey();   // bilan entièrement sauvegardé
       if (already.length) showToast(`Déjà enregistrée(s) par l'utilisateur, non dupliquée(s) : n° ${[...new Set(already)].join(', ')}.`, 'info');
       if (missing.length) showToast(`Pas de QR pour le(s) n° ${[...new Set(missing)].join(', ')} : créez-le(s) dans « Base », puis sauvegardez à nouveau.`, 'error');
       if (!saved.length && !missing.length && skipped.length) showToast('Ces sessions viennent déjà de la base.', 'info');
@@ -4123,6 +4144,8 @@
       const fromBase = state.students.length > 0 && state.students.every(s => s.importSource === 'base');
       const save = document.getElementById('saveBilanButton'), badge = document.getElementById('bilanFromBaseBadge');
       if (save) save.classList.toggle('hidden', fromBase);
+      const delTxt = document.getElementById('deleteBilanText');
+      if (delTxt) delTxt.textContent = fromBase ? 'Fermer' : 'Supprimer';
       if (badge) { badge.classList.toggle('hidden', !fromBase); badge.classList.toggle('flex', fromBase); }
       const back = document.getElementById('backBaseBar');
       if (back) back.classList.toggle('hidden', !fromBase);
