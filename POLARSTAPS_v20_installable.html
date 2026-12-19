@@ -966,7 +966,7 @@
             <div class="overflow-hidden">
               <div class="flex items-center space-x-2">
                 <span class="font-mono font-bold text-xs bg-polar-600/20 text-polar-400 px-1.5 py-0.5 rounded border border-polar-500/30">N° ${student.studentNumber}</span>
-                <span class="font-semibold text-xs text-slate-200 truncate">${student.name}</span>
+                <span class="font-semibold text-xs text-slate-200 truncate">${student.remote ? '<span title="Capteur connecté par l\'utilisateur depuis son téléphone (FC reçue par internet)">📱</span> ' : ''}${student.name}</span>
               </div>
               <div class="text-[10px] font-mono text-slate-400 truncate mt-0.5">
                 ID Capteur: <strong class="text-slate-300">${student.sensorId || 'Virtuel'}</strong>
@@ -1090,6 +1090,7 @@
       if (student && student.characteristic) {
         try { student.characteristic.stopNotifications(); } catch (e) {}
       }
+      if (student && student.remote) remoteState.ignored[student.remoteCode] = student.remotePair;
 
       if (preSessionIntervals[studentId]) {
         clearInterval(preSessionIntervals[studentId]);
@@ -2922,7 +2923,7 @@
             try {
               const t = await fbDb.collection('teachers').doc(user.uid).get();
               dbState.teacher = t.exists;
-              if (dbState.teacher) { await loadGroups(); await loadProfiles(); }
+              if (dbState.teacher) { await loadGroups(); await loadProfiles(); startRemoteListener(); }
             } catch (e) { console.warn('Vérification enseignant impossible', e); }
           }
           refreshDbButton();
@@ -3088,7 +3089,7 @@
         showToast('Connexion refusée : ' + (e.code || e.message), 'error');
       }
     }
-    async function dbLogout() { stopAllLiveStreams(); try { await fbAuth.signOut(); } catch (e) {} }
+    async function dbLogout() { stopAllLiveStreams(); stopRemoteListener(); try { await fbAuth.signOut(); } catch (e) {} }
 
     function dbStatus(m) { const el = document.getElementById('dbStatusText'); if (el) el.textContent = m || ''; }
 
@@ -3151,7 +3152,7 @@
 
         <label class="flex items-start gap-2 text-xs text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg p-2">
           <input type="checkbox" ${liveStreamEnabled() ? 'checked' : ''} onchange="setLiveStreamEnabled(this.checked)" class="mt-0.5 w-4 h-4 accent-rose-600">
-          <span><b>Diffuser la FC en direct</b> vers l'espace de chaque utilisateur dont le capteur est appairé ici (onglet « En direct » de sa page). Utile sur iPhone / iPad.
+          <span><b>Diffuser la FC en direct</b> vers l'espace de chaque utilisateur dont le capteur est appairé ici (onglet « Live » de sa page). Utile sur iPhone / iPad.
             <span id="liveStreamState" class="block mt-1 text-[11px]">${liveStreamStateHtml()}</span>
             <span class="block mt-1 text-[10px] text-slate-500">Votre UID : <span class="font-mono select-all text-slate-300">${escHtml(dbState.user.uid)}</span></span></span>
         </label>
@@ -3245,6 +3246,7 @@
       setCurGroup(id);
       dbState.sessionsCache = [];
       await loadProfiles();
+      syncRemoteStudents();
       state.students.filter(s => !s.imported).forEach(applyProfileToStudent);
       refreshGroupChip(); renderDbModal();
       try { renderStudentsGrid(); } catch (e) {}
@@ -3445,7 +3447,7 @@
     async function saveBilanToBase() {
       if (!dbState.teacher) { showToast('Connectez-vous à la base pour sauvegarder.', 'info'); openDbModal(); return; }
       if (!state.students.length) { showToast('Aucun bilan à sauvegarder.', 'info'); return; }
-      const missing = [], saved = [], skipped = [];
+      const missing = [], saved = [], skipped = [], already = [];
       for (const s of state.students) {
         if (s.importSource === 'base') { skipped.push(s.studentNumber); continue; }   // déjà dans la base
         const rec = studentToSessionRecord(s);
@@ -3453,13 +3455,18 @@
         let p = dbState.profiles[rec.num];
         if (!p) { missing.push(rec.num); continue; }
         try {
-          await fbDb.collection('profiles').doc(p.code).collection('sessions').doc(`s${rec.t0}`).set(rec, { merge: true });
+          const col = fbDb.collection('profiles').doc(p.code).collection('sessions');
+          const end = rec.t0 + (rec.hr || []).length * 1000;
+          const other = (await col.get()).docs.find(d => { const x = d.data(); if (x.manual || d.id === `s${rec.t0}`) return false; const e = x.t0 + (x.hr || []).length * 1000; return x.t0 < end && e > rec.t0; });
+          if (other) { already.push(rec.num); continue; }   // déjà enregistrée (par l'utilisateur)
+          await col.doc(`s${rec.t0}`).set(rec, { merge: true });
           saved.push(rec.num);
         } catch (e) {
           showToast(`N°${rec.num} : sauvegarde impossible (${e.code || e.message})`, 'error');
         }
       }
       if (saved.length) showToast(`${saved.length} session(s) sauvegardée(s) dans la base.`, 'success');
+      if (already.length) showToast(`Déjà enregistrée(s) par l'utilisateur, non dupliquée(s) : n° ${[...new Set(already)].join(', ')}.`, 'info');
       if (missing.length) showToast(`Pas de QR pour le(s) n° ${[...new Set(missing)].join(', ')} : créez-le(s) dans « Base », puis sauvegardez à nouveau.`, 'error');
       if (!saved.length && !missing.length && skipped.length) showToast('Ces sessions viennent déjà de la base.', 'info');
     }
@@ -3874,7 +3881,7 @@
       if (!fbRtdb || !dbState.teacher || !liveStreamEnabled()) return;
       const seen = new Set();
       state.students.forEach(s => {
-        if (s.imported || !s.characteristic) return;
+        if (s.imported || !s.characteristic || s.remote) return;
         const p = dbState.profiles[s.studentNumber];
         if (!p) return;
         seen.add(p.code);
@@ -3920,6 +3927,82 @@
       if (!liveStream.count) return '<span class="text-amber-300">Capteur(s) appairé(s) mais sans QR : créez le QR du n° correspondant.</span>';
       const ago = liveStream.lastOk ? Math.round((Date.now() - liveStream.lastOk) / 1000) : null;
       return `<span class="text-emerald-300">Diffusion active pour ${liveStream.count} utilisateur(s)</span>${ago != null ? ` <span class="text-slate-400">· dernier envoi il y a ${ago} s</span>` : ' <span class="text-slate-400">· premier envoi en cours…</span>'}`;
+    }
+
+    // ===== FC envoyée par les utilisateurs depuis leur téléphone (up/{code}) =====
+    // L'utilisateur connecte lui-même son capteur dans son espace (onglet Live) : il apparaît ici comme un capteur appairé (📱).
+    const REMOTE_STALE_MS = 15000;
+    const remoteState = { ref: null, data: {}, error: '', ignored: {} };
+    function startRemoteListener() {
+      if (!fbRtdb || !dbState.teacher || remoteState.ref) return;
+      try {
+        remoteState.ref = fbRtdb.ref('up');
+        remoteState.ref.on('value', snap => { remoteState.data = snap.val() || {}; remoteState.error = ''; syncRemoteStudents(); },
+          err => { remoteState.error = (err && (err.code || err.message)) || 'erreur'; console.warn('Réception des téléphones impossible', err); });
+      } catch (e) { remoteState.error = e.message; }
+    }
+    function stopRemoteListener() { if (remoteState.ref) { try { remoteState.ref.off(); } catch (e) {} remoteState.ref = null; } remoteState.data = {}; }
+    setInterval(() => { if (remoteState.ref) syncRemoteStudents(); }, 3000);   // décrochage d'un téléphone détecté même sans nouvelle donnée
+
+    function syncRemoteStudents() {
+      const byCode = {};
+      Object.values(dbState.profiles).forEach(p => { byCode[p.code] = p; });
+      const all = () => state.students.concat(state.liveBackup || []);
+      const now = Date.now();
+      let changed = false;
+      Object.entries(remoteState.data || {}).forEach(([code, d]) => {
+        const p = byCode[code];
+        if (!p || !d || now - (d.t || 0) > REMOTE_STALE_MS) return;
+        if (remoteState.ignored[code] != null && remoteState.ignored[code] === d.pair) return;   // retiré à la main par l'enseignant
+        delete remoteState.ignored[code];
+        if (all().some(s => !s.remote && !s.imported && s.characteristic && Number(s.studentNumber) === Number(p.num))) return;   // capteur appairé ici : prioritaire
+        let st = all().find(s => s.remote && s.remoteCode === code);
+        if (!st) {
+          if (state.students.some(s => s.imported)) return;   // bilan affiché : on attend le retour au suivi en direct
+          st = {
+            id: 'remote_' + code.slice(0, 8) + '_' + Date.now(),
+            sensorId: d.sensorId || p.sensorId || '',
+            studentNumber: Number(p.num),
+            name: `Utilisateur n°${p.num}`,
+            age: 21, fcMax: calcFcMaxGellish(21), fcRest: 0, fcr: 0,
+            currentHr: null, preSessionMinHr: 999, history: [],
+            zonesTime: { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 },
+            characteristic: { stopNotifications() {} },   // pas de Bluetooth ici : la FC arrive par la base
+            thresholds: null,
+            remote: true, remoteCode: code
+          };
+          state.students.push(st);
+          if (!state.activeStudentId) state.activeStudentId = st.id;
+          applyProfileToStudent(st);
+          startAutoPreSessionSilent(st.id);
+          changed = true;
+          showToast(`📱 Utilisateur n°${p.num} connecté depuis son téléphone.`, 'success');
+        }
+        if (d.pair !== st.remotePair) {   // nouvelle connexion du capteur côté utilisateur = nouveau signal
+          if (st.remotePair) { st.hasRealHr = false; st.currentHr = null; if (state.sessionPhase === 'INACTIVE') st.history = []; }
+          st.remotePair = d.pair; st.pairedAt = now; st.remoteGone = false;
+        }
+        if (d.t === st.remoteT) return;
+        st.remoteT = d.t; st.remoteGone = false;
+        if (d.worn === 0) { st.hrProvisional = false; showNoHr(st); return; }            // capteur non porté
+        if (d.wait || !(d.hr > 30 && d.hr <= 230)) { st.hrProvisional = true; showNoHr(st, '?'); return; }   // recherche de la FC
+        const dv = new DataView(new Uint8Array([0, d.hr]).buffer);   // même traitement qu'une mesure Bluetooth
+        handleHeartRateValue(st.id, dv);
+      });
+      // téléphones déconnectés ou hors du groupe actif
+      all().filter(s => s.remote).forEach(st => {
+        const d = (remoteState.data || {})[st.remoteCode];
+        const gone = !d || now - (d.t || 0) > REMOTE_STALE_MS || !byCode[st.remoteCode];
+        if (!gone || st.remoteGone) return;
+        st.remoteGone = true;
+        showNoHr(st);
+        if (state.sessionPhase === 'INACTIVE' && state.students.includes(st)) {   // hors séance : la vignette disparaît
+          state.students = state.students.filter(x => x !== st);
+          if (state.activeStudentId === st.id) state.activeStudentId = state.students[0] ? state.students[0].id : null;
+          changed = true;
+        }
+      });
+      if (changed) { renderStudentsGrid(); updateLiveChart(); updatePhysioFrame(); }
     }
 
     // ===== Colonne des utilisateurs (1 à 20) : accès à l'espace de chaque utilisateur =====

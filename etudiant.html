@@ -920,6 +920,51 @@
       return hr < floor ? null : hr;
     }
 
+    // ===== Anti-doublon : une séance qui recouvre une séance déjà enregistrée n'est pas recréée =====
+    async function overlapsExisting(t0, lenSec) {
+      const snap = await db.collection('profiles').doc(code).collection('sessions').get();
+      const end = t0 + lenSec * 1000;
+      return snap.docs.some(d => { const x = d.data(); if (x.manual) return false; const e = x.t0 + (x.hr || []).length * 1000; return x.t0 < end && e > t0; });
+    }
+
+    // ===== Partage de ma FC en direct avec l'enseignant (up/{code}) =====
+    const SHARE_KEY = 'mystapspolar_partage_fc';
+    function shareEnabled() { try { return localStorage.getItem(SHARE_KEY) !== 'off'; } catch (e) { return true; } }
+    function setShare(on) { try { localStorage.setItem(SHARE_KEY, on ? 'on' : 'off'); } catch (e) {} if (!on) stopUpstream(); renderLiveView(); }
+    let upRef = null;
+    function pushUpstream() {
+      if (!own || !own.ch || readOnly || !shareEnabled() || !window.firebase || !firebase.database) return;
+      try {
+        rtdb = rtdb || firebase.database();
+        if (!upRef) { upRef = rtdb.ref('up/' + code); try { upRef.onDisconnect().remove(); } catch (e) {} }
+        const worn = isWorn(own);
+        upRef.set({
+          num: Number(profile.num) || 0,
+          group: profile.group || '',
+          sensorId: profile.sensorId || '',
+          hr: own.current || 0,
+          wait: !!(own.current == null && (reacquiring(own) || (worn !== false && (wornPending(own) || !own.gotHr)))),
+          worn: worn === false ? 0 : (worn === true ? 1 : -1),
+          pair: own.pairAt || 0,
+          t: Date.now()
+        }).catch(e => { window.__upError = (e && (e.code || e.message)) || 'erreur'; });
+      } catch (e) { window.__upError = e.message; }
+    }
+    function stopUpstream() { if (upRef) { try { upRef.remove(); } catch (e) {} upRef = null; } }
+
+    // Écran maintenu allumé pendant la connexion à mon capteur (sinon le Bluetooth est coupé)
+    let ownLock = null;
+    async function keepAwake(on) {
+      if (on) {
+        try { if ('wakeLock' in navigator && !ownLock) { ownLock = await navigator.wakeLock.request('screen'); ownLock.addEventListener('release', () => { ownLock = null; }); return; } } catch (e) {}
+        if (!ownLock) noSleepStart();
+      } else {
+        if (ownLock) { try { ownLock.release(); } catch (e) {} ownLock = null; }
+        noSleepStop();
+      }
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && own && own.ch) keepAwake(true); });
+
     // --- séance avec mon propre capteur ---
     async function connectOwnSensor() {
       if (own) return;
@@ -938,7 +983,9 @@
         await ch.startNotifications();
         startPpiStream(device.gatt, own);   // contact avec la peau (le signal FC du Verity Sense ne l'indique pas)
         own.status = '';
+        own.pairAt = Date.now();
         own.tick = setInterval(ownTick, 1000);
+        keepAwake(true);
         renderLiveView();
       } catch (e) {
         const msg = e && e.name === 'NotFoundError' ? 'Sélection annulée.' : 'Connexion impossible : ' + (e && e.message);
@@ -950,6 +997,7 @@
     function ownTick() {
       if (!own) return;
       if ((own.lastAt && Date.now() - own.lastAt > 5000) || isWorn(own) === false) own.current = null;
+      pushUpstream();                   // FC partagée avec l'enseignant (une valeur par seconde)
       if (own.running) {
         own.hr.push(own.current);       // une valeur par seconde (null si pas de signal)
         const t = liveThresholds();
@@ -981,6 +1029,12 @@
       const trimmed = hr.slice(a, b + 1).slice(0, 21600);
       const t0s = Math.round((t0 + a * 1000) / 1000) * 1000;
       try {
+        if (await overlapsExisting(t0s, trimmed.length)) {   // déjà enregistrée (par exemple par l'enseignant)
+          await disconnectOwnSensor();
+          liveMessage('Cette séance est déjà enregistrée (par votre enseignant) : elle n\'a pas été enregistrée une deuxième fois.');
+          await loadSessions();
+          return;
+        }
         const ref = db.collection('profiles').doc(code).collection('sessions').doc(`s${t0s}`);
         await ref.set({
           num: profile.num, sensorId: profile.sensorId || '', t0: t0s, hr: trimmed,
@@ -1026,6 +1080,8 @@
       const o = own;
       own = null;
       if (!o) return;
+      stopUpstream();
+      keepAwake(false);
       if (o.tick) clearInterval(o.tick);
       if (o.ch) {
         try { o.ch.removeEventListener('characteristicvaluechanged', o.onValue); } catch (e) {}
@@ -1087,7 +1143,7 @@
             </div>
             <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 space-y-2">
               <div class="font-semibold text-sm">Seul(e), avec mon capteur</div>
-              <p class="text-[11px] text-slate-400">Chrome sur Android ou ordinateur. La session est enregistrée dans vos bilans à la fin.</p>
+              <p class="text-[11px] text-slate-400">Chrome sur Android ou ordinateur, Bluefy sur iPhone. Votre FC peut être partagée en direct avec votre enseignant ; la session est enregistrée dans vos bilans à la fin. Gardez l'appli ouverte pendant la séance.</p>
               ${ownBtn}
             </div>
           </div>`;
@@ -1106,7 +1162,10 @@
           <span class="w-12 text-right font-mono">${fmt(z[k])}</span>
         </div>`).join('');
 
-      el.innerHTML = `${msg}
+      const shareRow = own && own.ch && !readOnly ? `<label class="flex items-center gap-2 text-[11px] text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
+          <input type="checkbox" ${shareEnabled() ? 'checked' : ''} onchange="setShare(this.checked)" class="w-4 h-4 accent-rose-600">
+          <span>Partager ma FC en direct avec mon enseignant${shareEnabled() ? (window.__upError ? ` <span class="text-rose-300">(envoi refusé : ${esc(window.__upError)})</span>` : ' <span class="text-emerald-400">· partagée</span>') : ''}</span></label>` : '';
+      el.innerHTML = `${msg}${shareRow}
         <div class="flex items-center justify-between text-[11px]">
           <span class="text-slate-400">${esc(source)}</span>
           <span class="font-semibold ${state === 'Session en cours' ? 'text-emerald-400' : 'text-slate-300'}">${esc(state)}</span>
@@ -2535,7 +2594,7 @@
             const vals = hr.filter(v => v != null);
             const t0ms = first * 1000;
             const ref = db.collection('profiles').doc(code).collection('sessions').doc(`s${t0ms}`);
-            const exists = (await ref.get()).exists;
+            const exists = (await ref.get()).exists || await overlapsExisting(t0ms, len);
             if (exists) { already++; }
             else {
               importStatus(`Enregistrement de la séance ${i + 1}…`);
