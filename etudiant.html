@@ -165,10 +165,7 @@
         <span id="importStatus" class="text-xs text-slate-400"></span>
       </div>
       <div id="importList" class="space-y-2"></div>
-      <label id="deleteLabel" class="hidden flex items-start gap-2 text-[11px] text-slate-300">
-        <input type="checkbox" id="deleteChk" checked class="mt-0.5 w-4 h-4 accent-rose-600">
-        <span>Effacer du capteur les séances une fois enregistrées dans la base</span>
-      </label>
+      <p id="deleteLabel" class="hidden text-[11px] text-slate-400">Les séances enregistrées sont ensuite effacées du capteur, pour que l'utilisateur suivant ne les voie pas.</p>
       <div class="flex justify-end">
         <button id="saveBtn" onclick="saveFromSensor()" class="hidden px-3 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-lg text-xs font-semibold">Enregistrer les séances cochées</button>
       </div>
@@ -1119,7 +1116,7 @@
             : `<button onclick="startOwnSession()" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">▶ Démarrer la session</button>
                <button onclick="disconnectOwnSensor().then(renderLiveView)" class="${btn} bg-slate-800 border border-slate-700">Déconnecter</button>`));
       } else if (streamFresh()) {
-        source = "Capteur connecté à l'espace enseignant";
+        source = "Capteur connecté par l'enseignant";
         var prov = !!streamData.prov; hr = prov ? null : (streamData.hr || null);
         elapsed = streamData.phase === 'MAIN_SESSION' || streamData.phase === 'FINISHED' ? streamData.elapsed || 0 : 0;
         z = streamData.z || z;
@@ -1131,19 +1128,19 @@
       const choose = !own && !streamFresh();
       const ownBtn = navigator.bluetooth
         ? `<button onclick="window.__liveMsg='';connectOwnSensor()" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Connecter mon capteur</button>`
-        : `<p class="text-[11px] text-slate-400">Avec ce navigateur (iPhone, iPad…), la séance en direct passe par l'espace enseignant : votre FC s'affichera ici dès que votre capteur y sera connecté.</p>`;
+        : `<p class="text-[11px] text-slate-400">Ce navigateur ne peut pas se connecter à un capteur. Sur iPhone et iPad, ouvrez votre lien dans l'appli gratuite <b>Bluefy</b> (votre lien est dans Profil).</p>`;
 
       if (choose) {
         el.innerHTML = `${msg}
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 space-y-2">
-              <div class="font-semibold text-sm">En cours avec l'enseignant</div>
+              <div class="font-semibold text-sm">Capteur connecté par l'enseignant</div>
               ${window.__streamError ? `<p class="text-[11px] text-rose-300">Diffusion inaccessible : ${esc(window.__streamError)}</p>` : ''}
-              <p class="text-[11px] text-slate-400">${streamData ? 'Signal interrompu : le capteur n’est plus reçu par l’espace enseignant.' : 'Aucune diffusion pour le moment. Quand votre capteur est connecté à l’espace enseignant, votre FC s’affiche ici automatiquement.'}</p>
+              <p class="text-[11px] text-slate-400">${streamData ? 'Signal interrompu : votre capteur n’est plus reçu par l’appli de votre enseignant.' : 'Votre enseignant connecte votre capteur dans son appli : votre FC s’affiche ici automatiquement. Rien à faire de votre côté.'}</p>
             </div>
             <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 space-y-2">
-              <div class="font-semibold text-sm">Seul(e), avec mon capteur</div>
-              <p class="text-[11px] text-slate-400">Chrome sur Android ou ordinateur, Bluefy sur iPhone. Votre FC peut être partagée en direct avec votre enseignant ; la session est enregistrée dans vos bilans à la fin. Gardez l'appli ouverte pendant la séance.</p>
+              <div class="font-semibold text-sm">Je connecte moi-même mon capteur</div>
+              <p class="text-[11px] text-slate-400">Avec Chrome (Android, ordinateur) ou Bluefy (iPhone). Utilisable en cours, où votre FC peut être partagée avec votre enseignant, ou en dehors. La session est enregistrée dans vos bilans. Gardez l'appli ouverte pendant la séance.</p>
               ${ownBtn}
             </div>
           </div>`;
@@ -2572,7 +2569,7 @@
       const missing = idx.filter(i => { choice[i] = readOpp('imp' + i); return !choice[i].complete; });
       document.querySelectorAll('#importList [data-row]').forEach(r => r.classList.toggle('border-amber-500', missing.includes(+r.dataset.row)));
       if (missing.length) { importStatus(`Précisez l'opportunité et l'activité de chaque séance cochée (${missing.length} à compléter).`); return; }
-      const doDelete = document.getElementById('deleteChk').checked;
+      const doDelete = true;   // séances toujours effacées du capteur une fois dans la base : rien ne reste pour l'utilisateur suivant
       setBusy(true);
       let saved = 0, deleted = 0, already = 0, failed = 0, lastId = null;
       try {

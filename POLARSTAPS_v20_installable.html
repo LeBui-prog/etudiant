@@ -445,6 +445,7 @@
           <input type="checkbox" id="sensorDeleteChk" checked class="mt-0.5 w-4 h-4 accent-rose-600">
           <span>Effacer du capteur les séances ajoutées (fréquence cardiaque). Une copie CSV est d'abord téléchargée sur cet ordinateur et peut être réimportée avec « Importer CSV ».</span>
         </label>
+        <button id="sensorEmptyBtn" onclick="emptySensor()" class="hidden px-3 py-2 bg-slate-800 hover:bg-rose-900/50 text-rose-300 border border-slate-700 rounded-lg text-xs font-semibold transition" title="Effacer toutes les séances de ce capteur sans les importer">Vider le capteur</button>
         <button id="sensorAddBtn" onclick="addSelectedSensorSessions()" class="hidden px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-100 border border-slate-700 rounded-lg text-xs font-semibold transition">Ajouter les séances cochées</button>
       </div>
       <div id="sensorBasket" class="bg-slate-900/60 border border-slate-800 rounded-xl p-2.5"></div>
@@ -966,6 +967,7 @@
             <div class="overflow-hidden">
               <div class="flex items-center space-x-2">
                 <span class="font-mono font-bold text-xs bg-polar-600/20 text-polar-400 px-1.5 py-0.5 rounded border border-polar-500/30">N° ${student.studentNumber}</span>
+                ${student.leftover ? `<span class="text-[10px] font-semibold text-amber-300" title="Séances restées dans la mémoire du capteur (non importées)">💾 ${student.leftover}</span>` : ''}
                 <span class="font-semibold text-xs text-slate-200 truncate">${student.remote ? '<span title="Capteur connecté par l\'utilisateur depuis son téléphone (FC reçue par internet)">📱</span> ' : ''}${student.name}</span>
               </div>
               <div class="text-[10px] font-mono text-slate-400 truncate mt-0.5">
@@ -1546,7 +1548,7 @@
       try {
         const device = await navigator.bluetooth.requestDevice({
           filters: [{ services: ['heart_rate'] }],
-          optionalServices: ['0000180d-0000-1000-8000-00805f9b34fb', PMD_SERVICE]
+          optionalServices: ['0000180d-0000-1000-8000-00805f9b34fb', PMD_SERVICE, PFTP_SERVICE]
         });
 
         const server = await device.gatt.connect();
@@ -1610,6 +1612,8 @@
 
         // Canal PPI Polar : indique le contact avec la peau (le signal FC standard ne le fait pas sur Verity Sense)
         startPpiStream(server, student);
+        // Séances restées dans le capteur (non importées par l'utilisateur précédent) : vérifiées quelques secondes après l'appairage
+        setTimeout(() => checkSensorLeftovers(server, student), 4000);
 
         renderStudentsGrid();
         updateLiveChart();
@@ -2666,6 +2670,54 @@
       }
     }
 
+    // --- séances restées dans un capteur appairé (oubli d'import) ---
+    async function checkSensorLeftovers(server, student) {
+      let client = null, ch = null;
+      try {
+        if (!server || !server.connected) return;
+        const svc = await server.getPrimaryService(PFTP_SERVICE);
+        ch = await svc.getCharacteristic(PFTP_MTU_CHAR);
+        await ch.startNotifications();
+        client = new PolarFileClient(ch);
+        const list = (await listSensorSessions(client)).filter(x => x.hrFiles.length);
+        student.leftover = list.length;
+        if (list.length) {
+          renderStudentsGrid();
+          showToast(`Capteur ${student.sensorId} : ${list.length} séance(s) non importée(s) dans sa mémoire. Ouvrez « Import depuis le capteur » pour les importer pour leur utilisateur, ou pour vider le capteur.`, 'info');
+        }
+      } catch (e) { console.warn('Contrôle des séances du capteur impossible', e); }
+      finally {
+        if (client) { try { client.dispose(); } catch (e) {} }
+        if (ch) { try { await ch.stopNotifications(); } catch (e) {} }
+      }
+    }
+    // Vider le capteur lu : toutes les séances sont effacées, sans import
+    async function emptySensor() {
+      const cur = sensorCurrent;
+      if (!cur || sensorRecBusy || !cur.sessions.length) return;
+      if (!confirm(`Effacer les ${cur.sessions.length} séance(s) du capteur ${cur.sensorId} SANS les importer ? Elles seront définitivement perdues.`)) return;
+      setSensorBusy(true);
+      try {
+        for (const s of cur.sessions) {
+          sensorStatus(`Effacement de la séance du ${fmtSensorDate(s.day, s.time)}…`);
+          for (const f of s.files) { try { await cur.client.request(pbEncodeOperation(3, s.dir + f.name)); } catch (e) { if (e.code !== 103) throw e; } }
+          const dayDir = '/U/0/' + s.day + '/';
+          for (const d of [s.dir, dayDir + 'R/', dayDir]) {
+            let rest;
+            try { rest = await cur.client.list(d); } catch (e) { if (e.code === 103) continue; throw e; }
+            if (rest.length) break;
+            await cur.client.request(pbEncodeOperation(3, d));
+          }
+        }
+        cur.sessions = await listSensorSessions(cur.client);
+        sensorStatus(`Capteur ${cur.sensorId} vidé.`);
+        state.students.concat(state.liveBackup || []).forEach(x => { if (x.sensorId === cur.sensorId) x.leftover = 0; });
+        renderSensorSessions(); renderStudentsGrid();
+        showToast(`Capteur ${cur.sensorId} vidé.`, 'success');
+      } catch (e) { sensorStatus('Échec : ' + (e && e.message)); showToast('Effacement impossible : ' + (e && e.message), 'error'); }
+      finally { setSensorBusy(false); }
+    }
+
     // --- fenêtre ---
     function openSensorImportModal() {
       if (state.sessionPhase === 'MAIN_SESSION') { showToast('Terminez la session en cours avant un import depuis le capteur.', 'error'); return; }
@@ -2744,8 +2796,12 @@
       if (!cur || !cur.sessions.length) {
         el.innerHTML = cur ? '<p class="text-xs text-slate-500 italic p-2">Aucune séance sur ce capteur.</p>' : '';
         if (addBtn) addBtn.classList.add('hidden');
+        const eb = document.getElementById('sensorEmptyBtn'); if (eb) eb.classList.add('hidden');
         return;
       }
+      { const eb = document.getElementById('sensorEmptyBtn'); if (eb) eb.classList.remove('hidden'); }
+      { const n = cur.sessions.filter(x => x.hrFiles.length).length;   // pastille 💾 des vignettes tenue à jour
+        state.students.concat(state.liveBackup || []).forEach(x => { if (x.sensorId === cur.sensorId) x.leftover = n; }); }
       el.innerHTML = cur.sessions.map((s, i) => {
         const hasHr = s.hrFiles.length > 0;
         const types = [...new Set(s.files.map(f => f.name.replace(/\d*\.REC$/i, '').toUpperCase()))].join(' · ');
@@ -3150,12 +3206,10 @@
 
         ${groupBarHtml(btn)}
 
-        <label class="flex items-start gap-2 text-xs text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg p-2">
-          <input type="checkbox" ${liveStreamEnabled() ? 'checked' : ''} onchange="setLiveStreamEnabled(this.checked)" class="mt-0.5 w-4 h-4 accent-rose-600">
-          <span><b>Diffuser la FC en direct</b> vers l'espace de chaque utilisateur dont le capteur est appairé ici (onglet « Live » de sa page). Utile sur iPhone / iPad.
-            <span id="liveStreamState" class="block mt-1 text-[11px]">${liveStreamStateHtml()}</span>
-            <span class="block mt-1 text-[10px] text-slate-500">Votre UID : <span class="font-mono select-all text-slate-300">${escHtml(dbState.user.uid)}</span></span></span>
-        </label>
+        <div class="text-xs text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg p-2">
+          <b>FC en direct</b> : la FC des capteurs appairés ici s'affiche dans l'onglet « Live » de l'espace de chaque utilisateur.
+          <span id="liveStreamState" class="block mt-1 text-[11px]">${liveStreamStateHtml()}</span>
+        </div>
 
         <div class="space-y-1">
           <label class="text-[11px] text-slate-400 block">Adresse de la page étudiant (GitHub Pages), ex. https://votre-compte.github.io/staps-polar/etudiant.html</label>
@@ -3860,7 +3914,7 @@
     const liveStream = { refs: {}, error: '', lastOk: 0, count: 0 };
     let fbRtdb = null;
 
-    function liveStreamEnabled() { try { return localStorage.getItem(LIVE_KEY) !== 'off'; } catch (e) { return true; } }
+    function liveStreamEnabled() { return true; }   // diffusion toujours active : l'utilisateur la consulte ou non dans son espace
     function setLiveStreamEnabled(on) {
       try { localStorage.setItem(LIVE_KEY, on ? 'on' : 'off'); } catch (e) {}
       if (!on) stopAllLiveStreams();
