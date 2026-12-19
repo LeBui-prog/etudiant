@@ -268,6 +268,7 @@
         sessions = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.t0 - a.t0);
         await loadGps();
         persistGpsLinks();
+        gpsRecoverCheck();   // mesure GPS interrompue (appli fermée) : proposée à la reprise
       } catch (e) {
         el.innerHTML = `<p class="text-xs text-rose-300">Lecture impossible : ${esc(e.code || e.message)}</p>`;
         return;
@@ -959,10 +960,17 @@
         if (!ownLock) noSleepStart();
       } else {
         if (ownLock) { try { ownLock.release(); } catch (e) {} ownLock = null; }
-        noSleepStop();
+        if (!(gps && gps.state === 'run')) noSleepStop();   // la vidéo de secours peut servir aussi au GPS
       }
     }
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && own && own.ch) keepAwake(true); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ((own && own.ch) || streamAwake)) keepAwake(true); });
+    // FC envoyée par l'enseignant : veille bloquée tant qu'elle est reçue (confort de suivi pendant le cours)
+    let streamAwake = false;
+    setInterval(() => {
+      const want = !own && typeof streamFresh === 'function' && streamFresh() && document.visibilityState === 'visible';
+      if (want && (!streamAwake || !ownLock)) { streamAwake = true; keepAwake(true); }
+      else if (!want && streamAwake && !own) { streamAwake = false; keepAwake(false); }
+    }, 2000);
 
     // --- séance avec mon propre capteur ---
     async function connectOwnSensor() {
@@ -997,6 +1005,10 @@
       if (!own) return;
       if ((own.lastAt && Date.now() - own.lastAt > 5000) || isWorn(own) === false) own.current = null;
       pushUpstream();                   // FC partagée avec l'enseignant (une valeur par seconde)
+      if (!own.running && !own.pendingSave) {   // avant la session : courbe affichée (comme l'appli enseignant), rien n'est enregistré
+        (own.pre = own.pre || []).push(own.current);
+        if (own.pre.length > 600) own.pre.shift();
+      }
       if (own.running) {
         own.hr.push(own.current);       // une valeur par seconde (null si pas de signal)
         const t = liveThresholds();
@@ -1008,7 +1020,7 @@
     function startOwnSession() {
       if (roBlocked()) return;
       if (!own || own.running) return;
-      own.running = true; own.t0 = Date.now(); own.hr = []; own.z = [0, 0, 0, 0, 0];
+      own.running = true; own.t0 = Date.now(); own.hr = []; own.pre = []; own.z = [0, 0, 0, 0, 0];
       updateLiveBadge(); renderLiveView();
     }
 
@@ -1108,7 +1120,7 @@
         if (hr == null && own.ch && (reacquiring(own) || (isWorn(own) !== false && (wornPending(own) || !own.gotHr)))) prov = true;   // attente de la 1re FC : « -- » clignotant   // recherche de la FC : « ? » seul, rien n'est enregistré
         elapsed = own.running ? own.hr.length : 0;
         z = own.z;
-        series = own.hr.map(v => v);
+        series = (own.running || own.pendingSave ? own.hr : (own.pre || [])).map(v => v);   // avant la session : FC depuis la connexion
         state = own.status || (isWorn(own) === false ? 'Capteur non porté (pas de contact avec la peau)' : wornPending(own) ? 'Vérification que le capteur est porté (≈ 20 s)…' : (own.running ? 'Session en cours' : 'Capteur connecté — prêt à démarrer'));
         controls = own.status ? '' : (own.running
           ? `<button onclick="stopOwnSession(true)" class="${btn} bg-emerald-600 hover:bg-emerald-500 text-white">Terminer et enregistrer</button>
@@ -2385,6 +2397,76 @@
       if (!devicePlatform().ios) return false;
       try { return !localStorage.getItem(GPS_IOS_TIP_KEY); } catch (e) { return true; }
     }
+    // ===== Sauvegarde de la mesure en cours sur le téléphone (appli fermée ou déchargée par le téléphone) =====
+    const GPS_SAVE_PREFIX = 'mystapspolar_gps_encours_';
+    const GPS_RESUME_MAX_H = 3;    // au-delà, la mesure peut seulement être enregistrée (jusqu'au dernier point connu) ou abandonnée
+    function gpsSaveKey() { return GPS_SAVE_PREFIX + code; }
+    function gpsSaveLocal() {
+      if (!gps || !gps.t0 || !(gps.state === 'run' || gps.state === 'pause')) return;
+      const now = Date.now();
+      const d = { t0: gps.t0, distance: gps.distance || 0, movingSec: gpsElapsed(), gapSec: (gps.gapSec || 0) + (gps.curGap || 0),
+        accSum: gps.accSum || 0, accN: gps.accN || 0, state: gps.state, savedAt: now };
+      try { localStorage.setItem(gpsSaveKey(), JSON.stringify(d)); gps.lastSave = now; } catch (e) {}
+    }
+    function gpsClearLocal() { try { localStorage.removeItem(gpsSaveKey()); } catch (e) {} }
+    function gpsReadLocal() { try { return JSON.parse(localStorage.getItem(gpsSaveKey()) || 'null'); } catch (e) { return null; } }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') gpsSaveLocal(); });
+    window.addEventListener('pagehide', gpsSaveLocal);
+
+    function gpsRecoverCheck() {
+      if (gps || window.__gpsRecoverShown) return;
+      const d = gpsReadLocal();
+      if (!d || !d.t0) return;
+      window.__gpsRecoverShown = true;
+      gps = { state: 'recover', rec: d };
+      document.getElementById('gpsModal').classList.remove('hidden');
+      renderGpsLive();
+    }
+    // Reprendre : le temps d'absence compte dans la durée, mais comme une coupure (distance non mesurée)
+    function gpsRecoverResume() {
+      const d = gps.rec, absent = Math.max(0, (Date.now() - d.savedAt) / 1000);
+      gps = { state: 'pause', t0: d.t0, distance: d.distance, movingSec: d.movingSec + (d.state === 'run' ? absent : 0),
+        gapSec: d.gapSec + (d.state === 'run' ? absent : 0), accSum: d.accSum, accN: d.accN };
+      gpsStart();
+    }
+    // Enregistrer : la mesure s'arrête au dernier moment connu (dernière sauvegarde)
+    function gpsRecoverSave() {
+      const d = gps.rec;
+      gps = { state: 'pause', t0: d.t0, distance: d.distance, movingSec: d.movingSec, gapSec: d.gapSec, accSum: d.accSum, accN: d.accN, t1: d.savedAt };
+      gpsFinish();
+    }
+    function gpsRecoverDrop() {
+      if (!confirm('Abandonner cette mesure ? La distance ne sera pas enregistrée.')) return;
+      gpsClearLocal(); gps = null;
+      document.getElementById('gpsModal').classList.add('hidden');
+    }
+
+    // ===== Appui long (≈ 1 s) : évite les pauses, arrêts et abandons involontaires =====
+    const HOLD_MS = 900;
+    function holdBtnHtml(label, fn, cls) {
+      return `<button data-hold="${fn}" onpointerdown="holdStart(event, this)" onpointerup="holdEnd(this)" onpointerleave="holdEnd(this)" onpointercancel="holdEnd(this)"
+          oncontextmenu="return false" class="${cls} relative overflow-hidden" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none">
+          <span data-fill class="absolute inset-y-0 left-0 w-0 bg-white/25 pointer-events-none"></span>
+          <span class="relative pointer-events-none">${label}</span>
+          <span class="relative block text-[9px] font-normal opacity-70 pointer-events-none">appui long</span></button>`;
+    }
+    function holdStart(ev, b) {
+      ev.preventDefault();
+      holdEnd(b);
+      window.__holding = true;
+      const f = b.querySelector('[data-fill]');
+      f.style.transition = `width ${HOLD_MS}ms linear`; requestAnimationFrame(() => { f.style.width = '100%'; });
+      b.__t = setTimeout(() => {
+        b.__t = null; window.__holding = false;
+        const fn = window[b.dataset.hold]; if (typeof fn === 'function') fn();
+      }, HOLD_MS);
+    }
+    function holdEnd(b) {
+      if (b.__t) { clearTimeout(b.__t); b.__t = null; }
+      const f = b.querySelector('[data-fill]'); if (f) { f.style.transition = 'none'; f.style.width = '0'; }
+      if (window.__holding) { window.__holding = false; renderGpsLive(); }
+    }
+
     function gpsIosTipDone() { try { localStorage.setItem(GPS_IOS_TIP_KEY, '1'); } catch (e) {} renderGpsLive(); }
     function openGps() {
       if (roBlocked()) return;
@@ -2410,6 +2492,7 @@
       }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
       gps.timer = setInterval(gpsTick, 1000);
       gpsWakeLock();
+      gpsSaveLocal();
     }
     function gpsStopWatch() {
       if (gps.watch != null) navigator.geolocation.clearWatch(gps.watch);
@@ -2419,7 +2502,7 @@
       if (gps.curGap) { gps.gapSec += gps.curGap; gps.curGap = 0; }
       gpsReleaseLock();
     }
-    function gpsPause() { gpsStopWatch(); gps.state = 'pause'; renderGpsLive(); }
+    function gpsPause() { gpsStopWatch(); gps.state = 'pause'; gpsSaveLocal(); renderGpsLive(); }
     function gpsFix(p) {
       if (!gps || gps.state !== 'run') return;
       const c = p.coords, now = Date.now();
@@ -2444,6 +2527,7 @@
     function gpsTick() {
       if (!gps || gps.state !== 'run') return;
       const now = Date.now(), silent = (now - gps.lastOk) / 1000;
+      if (!gps.lastSave || now - gps.lastSave >= 5000) gpsSaveLocal();   // toutes les 5 s
       // coupure en cours (écran verrouillé, appli en arrière-plan, pas de signal)
       gps.curGap = silent > GPS_GAP_SEC ? silent : 0;
       renderGpsLive();
@@ -2453,8 +2537,8 @@
       return gps.movingSec + (gps.runFrom ? (Date.now() - gps.runFrom) / 1000 : 0);
     }
     async function gpsFinish() {
-      gpsStopWatch();
-      const t1 = Date.now();
+      if (gps.state === 'run') gpsStopWatch();
+      const t1 = gps.t1 || Date.now();   // mesure retrouvée : fin au dernier moment connu
       const m = { t0: gps.t0, t1, distance: Math.round(gps.distance), movingSec: Math.round(Math.max(0, gps.movingSec - gps.gapSec)), gapSec: Math.round(gps.gapSec),
         accMean: gps.accN ? Math.round(gps.accSum / gps.accN) : 0, sessionId: '', savedAt: t1 };
       gps.state = 'saving'; renderGpsLive();
@@ -2462,6 +2546,7 @@
       try {
         await gpsRef().doc(id).set(m);
         gpsMeasures.unshift({ id, ...m });
+        gpsClearLocal();
         gps = null;
         document.getElementById('gpsModal').classList.add('hidden');
         await persistGpsLinks();
@@ -2478,11 +2563,31 @@
     function gpsCancel() {
       if (gps && gps.t0 && !confirm('Abandonner cette mesure ? La distance ne sera pas enregistrée.')) return;
       if (gps && gps.state === 'run') gpsStopWatch();
+      gpsClearLocal();
       gps = { state: 'idle' }; closeGps();
     }
     function renderGpsLive() {
       const body = document.getElementById('gpsBody');
       if (!body || !gps || document.getElementById('gpsModal').classList.contains('hidden')) return;
+      if (window.__holding) return;   // appui long en cours : le bouton ne doit pas être redessiné
+      if (gps.state === 'recover') {
+        const d = gps.rec, d0 = new Date(d.t0), last = new Date(d.savedAt), old = (Date.now() - d.savedAt) / 3600e3 > GPS_RESUME_MAX_H;
+        body.innerHTML = `
+          <div class="font-bold text-sm">📍 Mesure GPS interrompue</div>
+          <p class="text-[12px] text-slate-300 leading-snug">L'appli a été fermée pendant une mesure. Elle a été retrouvée sur ce téléphone :</p>
+          <div class="text-center py-2">
+            <div class="text-5xl font-black tabular-nums">${kmTxt(d.distance)}</div>
+            <div class="text-xs text-slate-400 mt-2">Démarrée le ${d0.toLocaleDateString('fr-FR')} à ${hourTxt(d0)} · dernier point ${hourTxt(last)} · durée ${fmtUnits(Math.floor(d.movingSec))}</div>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-snug">${old ? `Interrompue depuis plus de ${GPS_RESUME_MAX_H} h : elle peut être enregistrée (jusqu'au dernier point) ou abandonnée.`
+            : "Reprendre : le trajet fait pendant la fermeture n'est pas mesuré (compté comme une coupure GPS). Enregistrer : la mesure s'arrête au dernier point."}</p>
+          <div class="grid grid-cols-2 gap-2">
+            ${old ? '' : '<button onclick="gpsRecoverResume()" class="px-3 py-2.5 rounded-xl text-sm font-semibold bg-sky-600 hover:bg-sky-500 text-white">Reprendre</button>'}
+            <button onclick="gpsRecoverSave()" class="px-3 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white ${old ? 'col-span-2' : ''}">Enregistrer</button>
+          </div>
+          <button onclick="gpsRecoverDrop()" class="w-full text-[11px] text-slate-500 hover:text-rose-300 underline">Abandonner la mesure</button>`;
+        return;
+      }
       const st = gps.state, el = gpsElapsed();
       const run = st === 'run', gapNow = run && gps.curGap > 0;
       const signal = !run ? '' : gapNow ? '<span class="text-amber-300">⚠ pas de signal GPS (distance non mesurée)</span>'
@@ -2503,7 +2608,7 @@
             <button onclick="gpsIosTipDone()" class="w-full px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/50 font-semibold">C'est fait, j'ai compris</button>
           </div>` : ''}
         ${run && gps.acc != null && gps.acc > 200 ? `<p class="text-[11px] text-amber-200 leading-snug">Position très approximative (± ${gps.acc} m) : vérifiez que la <b>position exacte</b> est autorisée pour ce navigateur dans les réglages de localisation du téléphone.</p>` : ''}
-        ${st === 'idle' ? `<p class="text-[11px] text-slate-300 leading-snug">Pour les activités physiques <b>en extérieur</b> (le GPS ne fonctionne pas en salle). Pendant la mesure, <b>gardez l'appli ouverte et ne verrouillez pas le téléphone</b> : sinon la distance n'est plus mesurée. Seule la distance est enregistrée, jamais votre position ni votre parcours.</p>` : ''}
+        ${st === 'idle' ? `<p class="text-[11px] text-slate-300 leading-snug">Pour les activités physiques <b>en extérieur</b> (le GPS ne fonctionne pas en salle). Pendant la mesure, <b>gardez l'appli ouverte et ne verrouillez pas le téléphone</b> : sinon la distance n'est plus mesurée (si l'appli se ferme, la mesure est retrouvée à sa réouverture). Pause, Terminer et Abandonner : <b>appui long</b>. Seule la distance est enregistrée, jamais votre position ni votre parcours.</p>` : ''}
         <div class="text-center py-2">
           <div class="text-5xl font-black tabular-nums">${kmTxt(gps.distance || 0)}</div>
           <div class="text-xs text-slate-400 mt-2 tabular-nums">Durée ${fmtUnits(Math.floor(el))} · vitesse moy. ${speedTxt(gps.distance || 0, el - (gps.gapSec || 0) - (gps.curGap || 0))}</div>
@@ -2514,12 +2619,12 @@
         ${gps.error ? `<p class="text-[11px] text-rose-300 leading-snug">${esc(gps.error)}</p>` : ''}
         <div class="grid grid-cols-2 gap-2">
           ${st === 'idle' && !gpsIosTipNeeded() ? `<button onclick="gpsStart()" class="${btn} col-span-2 bg-sky-600 hover:bg-sky-500 text-white">Démarrer la mesure</button>` : ''}
-          ${run ? `<button onclick="gpsPause()" class="${btn} bg-slate-800 border border-slate-600">Pause</button>` : ''}
+          ${run ? holdBtnHtml('Pause', 'gpsPause', `${btn} bg-slate-800 border border-slate-600`) : ''}
           ${st === 'pause' ? `<button onclick="gpsStart()" class="${btn} bg-sky-600 hover:bg-sky-500 text-white">Reprendre</button>` : ''}
-          ${run || st === 'pause' ? `<button onclick="gpsFinish()" class="${btn} bg-emerald-600 hover:bg-emerald-500 text-white">Terminer et enregistrer</button>` : ''}
+          ${run || st === 'pause' ? holdBtnHtml('Terminer et enregistrer', 'gpsFinish', `${btn} bg-emerald-600 hover:bg-emerald-500 text-white`) : ''}
           ${st === 'saving' ? `<p class="col-span-2 text-center text-xs text-slate-400">Enregistrement…</p>` : ''}
         </div>
-        ${run || st === 'pause' ? `<button onclick="gpsCancel()" class="w-full text-[11px] text-slate-500 hover:text-rose-300 underline">Abandonner la mesure</button>` : ''}`;
+        ${run || st === 'pause' ? holdBtnHtml('Abandonner la mesure', 'gpsCancel', 'w-full py-1.5 rounded-lg text-[11px] text-slate-500 hover:text-rose-300 border border-slate-800') : ''}`;
     }
     window.addEventListener('beforeunload', e => { if (gps && (gps.state === 'run' || gps.state === 'pause')) { e.preventDefault(); e.returnValue = ''; } });
 
