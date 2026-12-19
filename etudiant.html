@@ -69,11 +69,13 @@
     <div id="message" class="hidden glass rounded-2xl p-5 text-sm text-slate-300"></div>
 
     <section id="app" class="hidden space-y-4">
-      <div class="flex flex-wrap gap-2">
-        <button data-view="profil" onclick="setView('profil')" class="px-2 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300">👤 Profil</button>
-        <button data-view="live" onclick="setView('live')" class="px-2 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300">🔴 Live <span id="liveBadge" class="hidden inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse align-middle"></span></button>
-        <button data-view="sessions" onclick="setView('sessions')" class="px-2 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap bg-polar-600 text-white">📋 Sessions</button>
-        <button data-view="suivi" onclick="setView('suivi')" class="px-2 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap bg-slate-800 text-slate-300">📅 Suivi</button>
+      <div class="grid gap-1 sm:gap-2" style="grid-template-columns:repeat(6,minmax(0,1fr))">
+        <button data-view="profil" onclick="setView('profil')" class="px-1 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap text-center bg-slate-800 text-slate-300">Profil</button>
+        <button data-view="live" onclick="setView('live')" class="px-1 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap text-center bg-slate-800 text-slate-300">🔴 Live <span id="liveBadge" class="hidden inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse align-middle"></span></button>
+        <button data-view="sessions" onclick="setView('sessions')" class="px-1 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap text-center bg-polar-600 text-white">Sessions</button>
+        <button data-view="suivi" onclick="setView('suivi')" class="px-1 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap text-center bg-slate-800 text-slate-300">Suivi</button>
+        <button data-view="groupe" onclick="setView('groupe')" class="px-1 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap text-center bg-slate-800 text-slate-300">Groupe</button>
+        <button data-view="team" onclick="setView('team')" class="px-1 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold whitespace-nowrap text-center bg-slate-800 text-slate-300">Team</button>
       </div>
 
       <div id="viewLive" class="hidden glass rounded-2xl p-4 space-y-3">
@@ -85,6 +87,9 @@
         <h2 class="font-bold text-sm">Mon profil</h2>
         <div id="profil" class="space-y-3"></div>
       </div>
+
+      <div id="viewGroupe" class="hidden glass rounded-2xl p-4 space-y-3"><div id="groupe"></div></div>
+      <div id="viewTeam" class="hidden glass rounded-2xl p-4 space-y-3"><div id="team"></div></div>
 
       <div id="viewSuivi" class="hidden glass rounded-2xl p-4 space-y-3">
         <h2 class="font-bold text-sm">Mon suivi de l'activité physique</h2>
@@ -1296,6 +1301,15 @@
         ${profileZonesHtml(age, rest, fcMax)}
 
         <div class="${box}">
+          <div class="font-semibold text-sm">Pseudo${info('infoPseudo')}</div>
+          ${infoBox('infoPseudo', "Votre pseudo apparaît dans les onglets Groupe et Team, à la place de « Utilisateur n° ». N'indiquez ni votre nom ni votre prénom : la base reste anonyme.")}
+          <div class="flex items-center gap-2">
+            <input id="pfPseudo" type="text" maxlength="20" value="${esc(profile.pseudo || '')}" placeholder="ex. Lynx" class="${inp} w-40 font-sans">
+            <button onclick="saveProfil({ pseudo: document.getElementById('pfPseudo').value })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
+          </div>
+        </div>
+
+        <div class="${box}">
           <div class="font-semibold text-sm">Âge${info('infoAge')}</div>
           ${infoBox('infoAge', "L'âge sert au calcul de la FC max théorique et à l'objectif quotidien (30 min d'APMV pour un adulte, 60 min avant 18 ans).")}
           <div class="flex items-center gap-2">
@@ -1391,6 +1405,7 @@
       };
       // FC de repos du protocole : conservée si elle existe
       if (!('fcRestProtocol' in change) && profile.fcRestProtocol > 0) { next.fcRestProtocol = profile.fcRestProtocol; next.fcRestProtocolAt = profile.fcRestProtocolAt || 0; }
+      if ('pseudo' in change) next.pseudo = String(change.pseudo || '').replace(/\s+/g, ' ').trim().slice(0, 20);
       if (!(next.age >= 3 && next.age <= 99)) { pfStatus("Âge invalide (3 à 99 ans)."); return false; }
       if (next.fcRest && !(next.fcRest >= 30 && next.fcRest <= 150)) { pfStatus('FC de repos invalide (30 à 150 bpm).'); return false; }
       if (next.fcMaxMeasured && !(next.fcMaxMeasured >= 100 && next.fcMaxMeasured <= 230)) { pfStatus('FC max invalide (100 à 230 bpm).'); return false; }
@@ -1688,6 +1703,8 @@
       document.getElementById('viewSuivi').classList.toggle('hidden', v !== 'suivi');
       document.getElementById('viewProfil').classList.toggle('hidden', v !== 'profil');
       document.getElementById('viewLive').classList.toggle('hidden', v !== 'live');
+      document.getElementById('viewGroupe').classList.toggle('hidden', v !== 'groupe');
+      document.getElementById('viewTeam').classList.toggle('hidden', v !== 'team');
       document.querySelectorAll('[data-view]').forEach(b => {
         const on = b.dataset.view === v;
         b.classList.toggle('bg-polar-600', on); b.classList.toggle('text-white', on);
@@ -1697,6 +1714,64 @@
       if (v === 'suivi') renderSuivi();
       if (v === 'profil') renderProfil();
       if (v === 'live') renderLiveView();
+      if (v === 'groupe' || v === 'team') renderCollective(v);
+    }
+
+    // ===== Groupe et Team : cumuls publiés par l'appli de l'enseignant (pseudos et totaux uniquement) =====
+    const collStats = {};          // 'groupe' | 'team' -> { data, at }
+    const collPer = { groupe: 'all', team: 'all' };
+    async function renderCollective(kind, force) {
+      const el = document.getElementById(kind);
+      if (!el || !profile) return;
+      // Team ou groupe attribués entre-temps par l'enseignant : identifiants relus (au plus une fois par minute)
+      if (force || !collStats.profAt || Date.now() - collStats.profAt > 60000) {
+        try { const x = (await db.collection('profiles').doc(code).get()).data() || {}; ['groupPub', 'team', 'teamPub'].forEach(k => { profile[k] = x[k] || ''; }); collStats.profAt = Date.now(); } catch (e) {}
+      }
+      const pub = kind === 'groupe' ? profile.groupPub : profile.teamPub;
+      if (!pub) {
+        el.innerHTML = kind === 'team'
+          ? `<div class="p-4 text-center space-y-2"><div class="text-3xl">🤝</div><div class="font-semibold text-sm">Vous n'avez pas de Team actuellement</div>
+              <p class="text-[12px] text-slate-400">Rapprochez-vous de votre enseignant afin de constituer votre équipe.</p></div>`
+          : `<div class="p-4 text-center space-y-2"><div class="text-3xl">👥</div><div class="font-semibold text-sm">Cumuls du groupe pas encore disponibles</div>
+              <p class="text-[12px] text-slate-400">Ils apparaîtront dès que votre enseignant aura ouvert son appli.</p></div>`;
+        return;
+      }
+      const c = collStats[kind];
+      if (force || !c || c.pub !== pub || Date.now() - c.at > 60000) {
+        if (!c) el.innerHTML = '<p class="text-xs text-slate-500">Chargement…</p>';
+        try {
+          const d = await db.collection('stats').doc(pub).get();
+          collStats[kind] = { pub, data: d.exists ? d.data() : null, at: Date.now() };
+        } catch (e) { el.innerHTML = `<p class="text-xs text-rose-300">Lecture impossible : ${esc(e.code || e.message)}</p>`; return; }
+      }
+      const d = collStats[kind].data;
+      if (!d) { el.innerHTML = '<p class="text-xs text-slate-500">Cumuls pas encore publiés par votre enseignant.</p>'; return; }
+      const per = collPer[kind];
+      const wk = new Date(d.weekStart || 0), wkCur = new Date(); wkCur.setHours(0, 0, 0, 0); wkCur.setDate(wkCur.getDate() - ((wkCur.getDay() + 6) % 7));
+      const staleWeek = per === 'week' && wk.getTime() < wkCur.getTime();
+      const t = staleWeek ? { sessions: 0, days: 0, ap: 0, apmv: 0, dist: 0 } : (d[per] || {});
+      const rows = staleWeek ? [] : (d[per === 'all' ? 'topAll' : 'topWeek'] || []);
+      const seg = (k, l) => `<button onclick="collPer['${kind}']='${k}';renderCollective('${kind}')" class="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold ${per === k ? 'bg-sky-600 text-white' : 'text-slate-300'}">${l}</button>`;
+      const cell = (label, val, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
+          <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${val}</div></div>`;
+      const me = Number(profile.num);
+      const list = rows.map((m, i) => `<div class="flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] ${m.num === me ? 'bg-rose-500/10 border border-rose-500/40' : 'bg-slate-950/40 border border-slate-800'}">
+          ${kind === 'groupe' ? `<span class="w-4 text-slate-500 font-mono">${i + 1}</span>` : ''}
+          <span class="flex-1 font-semibold truncate">${esc(m.pseudo || 'Utilisateur n°' + m.num)}${m.num === me ? ' <span class="text-rose-300 font-normal">(vous)</span>' : ''}</span>
+          <span class="w-10 text-right font-mono text-yellow-300">${m.days} j</span><span class="w-16 text-right font-mono">${fmtUnits(m.ap)}</span><span class="w-14 text-right font-mono text-emerald-300">${fmtUnits(m.apmv)}</span></div>`).join('');
+      const up = new Date(d.updatedAt || 0);
+      el.innerHTML = `
+        <div class="flex items-center justify-between gap-2"><div class="font-semibold text-sm truncate">${kind === 'groupe' ? '👥 Groupe : ' + esc(d.name) : '🤝 Team « ' + esc(d.name) + ' »'}</div>
+          <div class="text-[10px] text-slate-500 whitespace-nowrap">${d.members} membre(s)</div></div>
+        <div class="flex gap-1 p-1 rounded-xl bg-slate-950/60 border border-slate-800">${seg('all', 'Depuis le début')}${seg('week', 'Cette semaine')}</div>
+        ${per === 'week' ? `<p class="text-[10px] text-slate-500">Semaine du ${wkCur.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}${staleWeek ? ' : pas encore de cumul publié pour cette semaine.' : ''}</p>` : ''}
+        <div class="grid grid-cols-2 gap-2">${cell('Sessions', t.sessions || 0, '#94a3b8')}${cell('Jours actifs (cumul)', t.days || 0, '#facc15')}</div>
+        <div class="grid grid-cols-2 gap-2">${cell("Durée totale d'AP", fmtUnits(t.ap || 0), '#e2e8f0')}${cell('dont APMV', fmtUnits(t.apmv || 0), ZONES[2].color)}</div>
+        ${cell('📍 Distance', kmTxt(t.dist || 0), '#7dd3fc')}
+        ${rows.length ? `<div class="pt-1 text-[10px] text-slate-400 flex gap-2 px-2">${kind === 'groupe' ? '<span class="w-4"></span>' : ''}<span class="flex-1">${kind === 'groupe' ? 'TOP ' + rows.length : 'Membres'}</span><span class="w-10 text-right whitespace-nowrap">Jours</span><span class="w-16 text-right">AP</span><span class="w-14 text-right">APMV</span></div>
+          <div class="space-y-1">${list}</div>` : ''}
+        <p class="text-[10px] text-slate-500 leading-snug">${kind === 'groupe' ? 'Classement : jours actifs, puis APMV, puis durée d\'AP. ' : ''}Actualisé le ${up.toLocaleDateString('fr-FR')} à ${hourTxt(up)} par l'appli de votre enseignant.
+          <button onclick="renderCollective('${kind}', true)" class="underline text-slate-400">Recharger</button></p>`;
     }
 
     function renderSuivi() {

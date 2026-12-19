@@ -129,6 +129,10 @@
         <span id="mainSessionActionText">Session</span>
       </button>
 
+      <button id="teamsButton" onclick="openTeamsModal()" title="Teams et cumuls du groupe (émulation collective)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="users" class="w-4 h-4"></i>
+        <span>Teams</span>
+      </button>
       <button id="dbButton" onclick="openDbModal()" title="Base de données : sauvegarde des sessions et QR codes étudiants" class="relative hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <i data-lucide="database" class="w-4 h-4"></i>
         <span>Base</span>
@@ -474,6 +478,19 @@
         <button onclick="closeDbModal(true)" title="Fermer et revenir à l'espace enseignant" class="text-slate-400 hover:text-slate-200"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <div id="dbModalBody" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <div id="teamsModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="glass-panel p-5 rounded-2xl max-w-3xl w-full space-y-3 border border-slate-700 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
+          <i data-lucide="users" class="w-5 h-5 text-polar-500"></i>
+          <span id="teamsTitle">Teams</span>
+        </h3>
+        <button onclick="closeTeamsModal()" class="text-slate-400 hover:text-slate-200"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="teamsBody" class="space-y-3"></div>
     </div>
   </div>
 
@@ -2962,7 +2979,7 @@
             try {
               const t = await fbDb.collection('teachers').doc(user.uid).get();
               dbState.teacher = t.exists;
-              if (dbState.teacher) { await loadGroups(); await loadProfiles(); startRemoteListener(); }
+              if (dbState.teacher) { await loadGroups(); await loadProfiles(); startRemoteListener(); computeAndPublishStats(true); }
             } catch (e) { console.warn('Vérification enseignant impossible', e); }
           }
           refreshDbButton();
@@ -3167,7 +3184,7 @@
       const rows = nums.map(({ id, num }) => {
         const p = dbState.profiles[num];
         return `<tr class="border-b border-slate-800/60">
-          <td class="p-1.5 font-mono font-bold text-slate-200">N° ${num}</td>
+          <td class="p-1.5 font-mono font-bold text-slate-200">N° ${num}${p && p.pseudo ? `<div class="font-sans font-normal text-[10px] text-sky-300 whitespace-nowrap" title="Pseudo choisi par l'utilisateur">${escHtml(p.pseudo)} <button onclick="clearPseudo(${num})" class="text-slate-500 hover:text-rose-300" title="Effacer ce pseudo">✕</button></div>` : ''}</td>
           <td class="p-1.5 font-mono text-amber-400">${escHtml(id)}</td>
           <td class="p-1.5"><input type="number" min="3" max="99" value="${p ? p.age : ''}" ${p ? '' : 'disabled'} onchange="saveProfileAge(${num}, this.value)" class="${inp} w-16 p-1"></td>
           <td class="p-1.5 font-mono text-[11px] text-slate-300">${p ? `${profRest(p) || '--'}${p.fcRestProtocol > 0 ? ' <span class="text-emerald-400" title="FC de repos mesurée avec le protocole, conditions respectées">protocole</span>' : (p.fcRest > 0 ? ' <span class="text-amber-300" title="FC de repos signalée, ou mesurée sans respect des conditions du protocole">signalée</span>' : '')} / ${p.fcMaxMeasured > 0 ? p.fcMaxMeasured + ' <span class="text-emerald-400">mes.</span>' : calcFcMaxGellish(p.age || 21)}` : ''}</td>
@@ -3278,6 +3295,261 @@
           <span class="w-full text-[10px] text-slate-500">Les capteurs appairés, les QR, les sessions et les bilans enregistrés concernent le groupe actif.</span>
         </div>`;
     }
+    // ===== Émulation collective : cumuls du Groupe et des Teams =====
+    // L'appli enseignant calcule les cumuls (mêmes règles que « Mon suivi ») et publie des résumés anonymes
+    // (pseudos et totaux, ni codes ni sessions) dans « stats/{id aléatoire} », lus par les utilisateurs.
+    const statsCache = {};          // code -> { sessions: {id: data}, gps: {id: data}, since }
+    let statsBusy = false, statsLast = null, teamsList = [];
+    const TOP_N = 5;
+    function stThresholds(age, rest, fcMax) {
+      if (!(rest > 0)) return null;
+      const fcr = Math.max(10, fcMax - rest);
+      return { Z1: Math.round(fcr * 0.2 + rest), Z2: Math.round(fcr * 0.4 + rest), Z3: Math.round(fcr * 0.6 + rest), Z4: Math.round(fcr * 0.85 + rest) };
+    }
+    function stZone(t, hr) { if (hr < t.Z1) return 0; if (hr < t.Z2) return 1; if (hr < t.Z3) return 2; if (hr < t.Z4) return 3; return 4; }
+    function stDayKey(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+    function stWeekStart(now) { const d = new Date(now); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; }
+    function stSessionEnd(x) { return x.t0 + (x.manual ? (x.duration || 0) : (x.hr || []).length) * 1000; }
+    // Jours d'un utilisateur, calculés comme dans « Mon suivi » (chaque seconde comptée le jour où elle a eu lieu)
+    function stUserDays(prof, sessions, gps) {
+      const days = {};
+      const age = prof.age || 21;
+      const fcMax = prof.fcMaxMeasured > 0 ? prof.fcMaxMeasured : calcFcMaxGellish(age);
+      const day = k => (days[k] = days[k] || { z: [0, 0, 0, 0, 0], unknown: 0, distance: 0, n: 0 });
+      sessions.forEach(x => {
+        if (!(x.t0 > 0)) return;
+        day(stDayKey(new Date(x.t0))).n++;
+        if (x.manual) { day(stDayKey(new Date(x.t0))).unknown += Math.max(0, Math.round(x.duration || 0)); return; }
+        const t = stThresholds(age, profRest(prof) || (x.fcRest > 0 ? x.fcRest : 0), fcMax);
+        let key = '', next = -Infinity;
+        (x.hr || []).forEach((v, i) => {
+          const ms = x.t0 + i * 1000;
+          if (ms >= next) { const d = new Date(ms); key = stDayKey(d); next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); day(key); }
+          if (v == null) return;
+          if (t) days[key].z[stZone(t, v)]++; else days[key].unknown++;
+        });
+      });
+      // distance : mesures rattachées à une session (choisie, sinon la seule qui la chevauche), comptée le jour du début de la session
+      gps.forEach(m => {
+        let s = m.sessionId ? sessions.find(x => x.id === m.sessionId) : null;
+        if (!s && !m.sessionId) { const over = sessions.filter(x => x.t0 < m.t1 && stSessionEnd(x) > m.t0); if (over.length === 1) s = over[0]; }
+        if (s) day(stDayKey(new Date(s.t0))).distance += m.distance || 0;
+      });
+      return days;
+    }
+    function stTotals(days, age, fromKey) {
+      const target = (age > 0 && age < 18 ? 60 : 30) * 60;
+      const r = { sessions: 0, days: 0, ap: 0, apmv: 0, dist: 0 };
+      Object.entries(days).forEach(([k, x]) => {
+        if (fromKey && k < fromKey) return;
+        const apmv = x.z[2] + x.z[3] + x.z[4], ap = x.z[1] + apmv + x.unknown;
+        r.sessions += x.n; r.ap += ap; r.apmv += apmv; r.dist += x.distance;
+        if (ap > 0 && apmv >= target) r.days++;   // jour actif = objectif APMV atteint (médaille d'or)
+      });
+      r.dist = Math.round(r.dist);
+      return r;
+    }
+    const stSum = rows => rows.reduce((a, x) => { Object.keys(a).forEach(k => { a[k] += x[k] || 0; }); return a; }, { sessions: 0, days: 0, ap: 0, apmv: 0, dist: 0 });
+    const stRank = (a, b) => (b.days - a.days) || (b.apmv - a.apmv) || (b.ap - a.ap);   // jours actifs, puis APMV, puis AP
+    const stRow = (u, per) => ({ num: u.num, pseudo: u.pseudo, days: u[per].days, ap: u[per].ap, apmv: u[per].apmv });
+    function newPubId() { return 'p' + newSecretCode(); }
+
+    // Lecture des données du groupe (complète, ou seulement les nouveautés depuis la dernière lecture)
+    async function statsLoad(profs, full) {
+      for (const pd of profs) {
+        const code = pd.id;
+        let c = statsCache[code];
+        if (full || !c) c = statsCache[code] = { sessions: {}, gps: {}, since: 0 };
+        const since = c.since, now = Date.now();
+        const qS = since ? pd.ref.collection('sessions').where('savedAt', '>', since) : pd.ref.collection('sessions');
+        const qG = since ? pd.ref.collection('gps').where('savedAt', '>', since) : pd.ref.collection('gps');
+        (await qS.get()).docs.forEach(d => { c.sessions[d.id] = { id: d.id, ...d.data() }; });
+        try { (await qG.get()).docs.forEach(d => { c.gps[d.id] = { id: d.id, ...d.data() }; }); } catch (e) {}
+        c.since = now - 60000;   // marge (horloges des appareils)
+      }
+    }
+
+    // Calcul et publication des cumuls du groupe actif et de ses Teams
+    async function computeAndPublishStats(full) {
+      if (!dbState.teacher || !fbDb || statsBusy) return null;
+      statsBusy = true;
+      try {
+        const gid = curGroup();
+        const g = dbState.groups.find(x => x.id === gid);
+        if (!g) return null;
+        if (!g.pubId) { g.pubId = newPubId(); await fbDb.collection('groups').doc(gid).update({ pubId: g.pubId }); }
+        const profs = (await fbDb.collection('profiles').where('group', '==', gid).get()).docs.filter(d => d.data().active);
+        teamsList = (await fbDb.collection('teams').where('group', '==', gid).get()).docs.map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        await statsLoad(profs, full);
+        const weekStart = stWeekStart(Date.now()), wk = stDayKey(weekStart);
+        const users = profs.map(pd => {
+          const p = pd.data(), c = statsCache[pd.id];
+          const days = stUserDays(p, Object.values(c.sessions), Object.values(c.gps));
+          return { code: pd.id, ref: pd.ref, prof: p, num: Number(p.num), pseudo: (p.pseudo || '').slice(0, 20),
+            all: stTotals(days, p.age || 21, ''), week: stTotals(days, p.age || 21, wk) };
+        }).sort((a, b) => a.num - b.num);
+        const teamOf = num => teamsList.find(t => (t.members || []).includes(num));
+        // profils : identifiants des résumés à lire (groupe, team)
+        const batch = fbDb.batch(); let nUp = 0;
+        for (const t of teamsList) if (!t.pubId) { t.pubId = newPubId(); batch.update(fbDb.collection('teams').doc(t.id), { pubId: t.pubId }); nUp++; }
+        users.forEach(u => {
+          const t = teamOf(u.num);
+          const want = { groupPub: g.pubId, team: t ? t.id : '', teamPub: t ? t.pubId : '' };
+          if (Object.keys(want).some(k => (u.prof[k] || '') !== want[k])) { batch.update(u.ref, want); nUp++; }
+        });
+        if (nUp) await batch.commit();
+        // résumés publiés
+        const base = { updatedAt: Date.now(), weekStart: weekStart.getTime() };
+        const groupDoc = { ...base, kind: 'group', name: g.name || '', members: users.length,
+          all: stSum(users.map(u => u.all)), week: stSum(users.map(u => u.week)),
+          topAll: users.slice().sort((a, b) => stRank(a.all, b.all)).slice(0, TOP_N).map(u => stRow(u, 'all')),
+          topWeek: users.slice().sort((a, b) => stRank(a.week, b.week)).slice(0, TOP_N).map(u => stRow(u, 'week')) };
+        await fbDb.collection('stats').doc(g.pubId).set(groupDoc);
+        const teamDocs = {};
+        for (const t of teamsList) {
+          const mem = users.filter(u => (t.members || []).includes(u.num));
+          const d = { ...base, kind: 'team', name: t.name || '', members: mem.length,
+            all: stSum(mem.map(u => u.all)), week: stSum(mem.map(u => u.week)),
+            topAll: mem.slice().sort((a, b) => stRank(a.all, b.all)).map(u => stRow(u, 'all')),
+            topWeek: mem.slice().sort((a, b) => stRank(a.week, b.week)).map(u => stRow(u, 'week')) };
+          teamDocs[t.id] = d;
+          await fbDb.collection('stats').doc(t.pubId).set(d);
+        }
+        users.forEach(u => { const p = Object.values(dbState.profiles).find(x => x.code === u.code); if (p) { const t = teamOf(u.num); p.groupPub = g.pubId; p.team = t ? t.id : ''; p.teamPub = t ? t.pubId : ''; } });
+        statsLast = { gid, users, groupDoc, teamDocs, at: Date.now() };
+        return statsLast;
+      } catch (e) {
+        console.warn('Cumuls non publiés', e);
+        if (!document.getElementById('teamsModal').classList.contains('hidden')) showToast('Cumuls non publiés : ' + (e.code || e.message) + ' (règles Firestore à jour ?)', 'error');
+        return null;
+      } finally { statsBusy = false; }
+    }
+    // Actualisation automatique : toutes les 10 min (nouveautés seulement)
+    setInterval(() => { if (dbState.teacher) computeAndPublishStats(false).then(() => { if (!document.getElementById('teamsModal').classList.contains('hidden')) renderTeamsModal(); }); }, 10 * 60 * 1000);
+
+    // ----- Fenêtre Teams -----
+    const stFmt = sec => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
+    const stKm = m => ((m || 0) / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' km';
+    let teamsPer = 'all', teamsEdit = null;
+    async function openTeamsModal() {
+      if (!dbState.teacher) { showToast("Connectez-vous à la base (bouton « Base ») pour gérer les Teams.", 'info'); openDbModal(); return; }
+      document.getElementById('teamsModal').classList.remove('hidden');
+      document.getElementById('teamsTitle').textContent = 'Teams · ' + groupName(curGroup());
+      document.getElementById('teamsBody').innerHTML = '<p class="text-xs text-slate-400">Calcul des cumuls du groupe…</p>';
+      lucide.createIcons();
+      if (!statsLast || statsLast.gid !== curGroup()) await computeAndPublishStats(false);
+      renderTeamsModal();
+    }
+    function closeTeamsModal() { document.getElementById('teamsModal').classList.add('hidden'); teamsEdit = null; }
+    async function refreshTeams() {
+      document.getElementById('teamsBody').insertAdjacentHTML('afterbegin', '<p id="teamsWait" class="text-xs text-slate-400">Actualisation complète…</p>');
+      await computeAndPublishStats(true);
+      renderTeamsModal();
+      showToast('Cumuls actualisés et publiés.', 'success');
+    }
+    function stTotalsHtml(t) {
+      const c = (l, v, col) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg px-2 py-1.5 text-center"><div class="text-[10px]" style="color:${col}">${l}</div><div class="font-mono font-bold text-sm">${v}</div></div>`;
+      return `<div class="grid gap-1.5" style="grid-template-columns:repeat(5,minmax(0,1fr))">${c('Sessions', t.sessions, '#94a3b8')}${c('Jours actifs', t.days, '#facc15')}${c("Durée d'AP", stFmt(t.ap), '#e2e8f0')}${c('dont APMV', stFmt(t.apmv), '#10b981')}${c('📍 Distance', stKm(t.dist), '#7dd3fc')}</div>`;
+    }
+    function renderTeamsModal() {
+      const body = document.getElementById('teamsBody');
+      const S = statsLast;
+      if (!S || S.gid !== curGroup()) { body.innerHTML = '<p class="text-xs text-rose-300">Cumuls indisponibles. Vérifiez la connexion et les règles Firestore, puis « Actualiser ».</p><button onclick="refreshTeams()" class="px-3 py-1.5 bg-slate-800 rounded-lg text-xs">Actualiser</button>'; return; }
+      const per = teamsPer;
+      const seg = (k, l) => `<button onclick="teamsPer='${k}';renderTeamsModal()" class="px-3 py-1 rounded-lg text-[11px] font-semibold ${per === k ? 'bg-sky-600 text-white' : 'text-slate-300'}">${l}</button>`;
+      const wk = new Date(S.groupDoc.weekStart);
+      const label = u => `n°${u.num}${u.pseudo ? ' · ' + escHtml(u.pseudo) : ''}`;
+      const teamCards = teamsList.map(t => {
+        const d = S.teamDocs[t.id];
+        const mem = (d ? d['top' + (per === 'all' ? 'All' : 'Week')] : []);
+        const editing = teamsEdit === t.id;
+        const editor = editing ? `<div class="p-2 rounded-lg border border-sky-500/40 bg-sky-500/5 space-y-2">
+            <div class="text-[11px] text-sky-200">Cochez les membres de « ${escHtml(t.name)} ». Un utilisateur d'une autre Team y sera retiré.</div>
+            <div class="grid gap-1" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${S.users.map(u => {
+              const other = teamsList.find(x => x.id !== t.id && (x.members || []).includes(u.num));
+              return `<label class="flex items-center gap-1.5 text-[11px] text-slate-200"><input type="checkbox" data-tm="${u.num}" ${(t.members || []).includes(u.num) ? 'checked' : ''} class="w-4 h-4 accent-sky-500">${label(u)}${other ? ` <span class="text-amber-300">(${escHtml(other.name)})</span>` : ''}</label>`;
+            }).join('')}</div>
+            <div class="flex justify-end gap-2"><button onclick="teamsEdit=null;renderTeamsModal()" class="px-3 py-1.5 bg-slate-800 rounded-lg text-xs">Annuler</button>
+              <button onclick="saveTeamMembers('${t.id}')" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-semibold">Enregistrer les membres</button></div>
+          </div>` : '';
+        return `<div class="p-3 rounded-xl border border-slate-700 bg-slate-900/60 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-semibold text-sm">🤝 ${escHtml(t.name)} <span class="text-[11px] text-slate-400 font-normal">· ${(t.members || []).length} membre(s)</span></div>
+              <div class="flex gap-1.5">
+                <button onclick="teamsEdit='${t.id}';renderTeamsModal()" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-[11px]">Membres</button>
+                <button onclick="renameTeam('${t.id}')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-[11px]">Renommer</button>
+                <button onclick="deleteTeam('${t.id}')" class="px-2.5 py-1 bg-slate-800 hover:bg-rose-900/60 text-rose-300 rounded-lg text-[11px]">Supprimer</button>
+              </div>
+            </div>
+            ${editor}
+            ${d ? stTotalsHtml(d[per]) : ''}
+            <div class="flex flex-wrap gap-1">${mem.map(m => `<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">${label(m)} · ${m.days} j · ${stFmt(m.apmv)} APMV</span>`).join('') || '<span class="text-[11px] text-slate-500 italic">Aucun membre : cliquez sur « Membres ».</span>'}</div>
+          </div>`;
+      }).join('');
+      const top = S.groupDoc[per === 'all' ? 'topAll' : 'topWeek'];
+      body.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex gap-1 p-1 rounded-xl bg-slate-950/60 border border-slate-800">${seg('all', 'Depuis le début')}${seg('week', 'Semaine du ' + wk.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))}</div>
+          <div class="flex items-center gap-2"><span class="text-[10px] text-slate-500">Publié à ${new Date(S.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
+            <button onclick="refreshTeams()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-semibold">Actualiser</button></div>
+        </div>
+        <div class="p-3 rounded-xl border border-sky-500/40 bg-slate-900/60 space-y-2">
+          <div class="font-semibold text-sm">👥 Groupe ${escHtml(groupName(curGroup()))} <span class="text-[11px] text-slate-400 font-normal">· ${S.users.length} membre(s)</span></div>
+          ${stTotalsHtml(S.groupDoc[per])}
+          <div class="text-[10px] text-slate-400">TOP ${TOP_N} vu par les utilisateurs : ${top.map((m, i) => `${i + 1}. ${label(m)} (${m.days} j)`).join(' · ') || '—'}</div>
+        </div>
+        <div class="flex items-center justify-between"><div class="font-semibold text-sm text-slate-200">Teams du groupe</div>
+          <button onclick="newTeam()" class="px-3 py-1.5 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold">+ Nouvelle Team</button></div>
+        ${teamCards || '<p class="text-xs text-slate-500 italic">Aucune Team dans ce groupe.</p>'}
+        <p class="text-[10px] text-slate-500 leading-snug">Les utilisateurs voient les cumuls de leur groupe (TOP ${TOP_N}) et de leur Team (tous les membres), avec leur pseudo, sinon « Utilisateur n° ». Cumuls recalculés à l'ouverture de l'appli, après chaque sauvegarde de bilan et toutes les 10 min ; « Actualiser » relit toutes les données (sessions supprimées comprises).</p>`;
+    }
+    async function newTeam() {
+      const name = (prompt('Nom de la nouvelle Team :') || '').trim().slice(0, 30);
+      if (!name) return;
+      try {
+        await fbDb.collection('teams').add({ group: curGroup(), name, members: [], createdAt: Date.now(), pubId: newPubId() });
+        await computeAndPublishStats(false); renderTeamsModal();
+      } catch (e) { showToast('Création impossible : ' + (e.code || e.message), 'error'); }
+    }
+    async function renameTeam(id) {
+      const t = teamsList.find(x => x.id === id); if (!t) return;
+      const name = (prompt('Nouveau nom de la Team :', t.name) || '').trim().slice(0, 30);
+      if (!name || name === t.name) return;
+      try { await fbDb.collection('teams').doc(id).update({ name }); await computeAndPublishStats(false); renderTeamsModal(); }
+      catch (e) { showToast('Modification impossible : ' + (e.code || e.message), 'error'); }
+    }
+    async function deleteTeam(id) {
+      const t = teamsList.find(x => x.id === id); if (!t) return;
+      if (!confirm(`Supprimer la Team « ${t.name} » ? Ses membres n'auront plus de Team (leurs sessions ne sont pas touchées).`)) return;
+      try {
+        await fbDb.collection('teams').doc(id).delete();
+        if (t.pubId) { try { await fbDb.collection('stats').doc(t.pubId).delete(); } catch (e) {} }
+        await computeAndPublishStats(false); renderTeamsModal();
+      } catch (e) { showToast('Suppression impossible : ' + (e.code || e.message), 'error'); }
+    }
+    async function saveTeamMembers(id) {
+      const nums = Array.from(document.querySelectorAll('#teamsBody input[data-tm]:checked')).map(c => Number(c.dataset.tm));
+      try {
+        const batch = fbDb.batch();
+        teamsList.forEach(t => {
+          if (t.id === id) batch.update(fbDb.collection('teams').doc(t.id), { members: nums });
+          else if ((t.members || []).some(n => nums.includes(n))) batch.update(fbDb.collection('teams').doc(t.id), { members: (t.members || []).filter(n => !nums.includes(n)) });   // une seule Team par utilisateur
+        });
+        await batch.commit();
+        teamsEdit = null;
+        await computeAndPublishStats(false); renderTeamsModal();
+        showToast('Membres enregistrés.', 'success');
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
+    }
+    // Pseudo choisi par l'utilisateur : effaçable par l'enseignant (ex. vrai nom, pseudo inapproprié)
+    async function clearPseudo(num) {
+      const p = dbState.profiles[num]; if (!p || !p.pseudo) return;
+      if (!confirm(`Effacer le pseudo « ${p.pseudo} » de l'utilisateur n°${num} ?`)) return;
+      try { await fbDb.collection('profiles').doc(p.code).update({ pseudo: '' }); p.pseudo = ''; renderDbModal(); computeAndPublishStats(false); }
+      catch (e) { showToast('Effacement impossible : ' + (e.code || e.message), 'error'); }
+    }
+
     async function switchGroup(id) {
       if (state.students.some(s => !s.imported && s.characteristic) && !confirm('Des capteurs sont appairés : ils seront associés aux utilisateurs du nouveau groupe. Continuer ?')) { renderDbModal(); return; }
       setCurGroup(id);
@@ -3288,6 +3560,7 @@
       refreshGroupChip(); renderDbModal();
       try { renderStudentsGrid(); } catch (e) {}
       showToast('Groupe actif : ' + groupName(id), 'success');
+      statsLast = null; computeAndPublishStats(false);
     }
     async function newGroup() {
       const name = (prompt('Nom du nouveau groupe (ex. L1-G2, TD3, Personnel) :') || '').trim();
@@ -3502,7 +3775,7 @@
           showToast(`N°${rec.num} : sauvegarde impossible (${e.code || e.message})`, 'error');
         }
       }
-      if (saved.length) showToast(`${saved.length} session(s) sauvegardée(s) dans la base.`, 'success');
+      if (saved.length) { showToast(`${saved.length} session(s) sauvegardée(s) dans la base.`, 'success'); computeAndPublishStats(false); }
       if ((saved.length || already.length) && !missing.length) state.savedBilanKey = bilanKey();   // bilan entièrement sauvegardé
       if (already.length) showToast(`Déjà enregistrée(s) par l'utilisateur, non dupliquée(s) : n° ${[...new Set(already)].join(', ')}.`, 'info');
       if (missing.length) showToast(`Pas de QR pour le(s) n° ${[...new Set(missing)].join(', ')} : créez-le(s) dans « Base », puis sauvegardez à nouveau.`, 'error');
