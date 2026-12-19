@@ -210,12 +210,6 @@
       return { fcMax, fcr, t: { Z1: Math.round(fcr * 0.2 + fcRest), Z2: Math.round(fcr * 0.4 + fcRest), Z3: Math.round(fcr * 0.6 + fcRest), Z4: Math.round(fcr * 0.85 + fcRest), Z5: fcMax } };
     }
     function zoneIndex(t, hr) { if (!t) return 0; if (hr < t.Z1) return 0; if (hr < t.Z2) return 1; if (hr < t.Z3) return 2; if (hr < t.Z4) return 3; return 4; }
-    function computeReliableRest(samples) {
-      if (samples.length < 5) return Math.round(samples.reduce((a, b) => a + b, 0) / samples.length);
-      let best = Infinity;
-      for (let i = 0; i <= samples.length - 5; i++) { const avg = samples.slice(i, i + 5).reduce((a, b) => a + b, 0) / 5; if (avg < best) best = avg; }
-      return Math.round(best);
-    }
 
     // --- démarrage ---
     let readOnly = false;
@@ -457,7 +451,7 @@
           <div><div class="text-xs font-semibold">${d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} · ${hourTxt(d)}</div>
           <div class="text-[11px] mt-0.5">${s.opportunity ? `<span class="text-polar-400">${esc(sessionTypeText(s))}</span>` : TODO_BADGE}${isManual(s) ? ' ' + MANUAL_BADGE : ''}</div>
           <div class="text-[11px] text-slate-400">Durée ${fmtUnits(r.total)}${isManual(s) ? '' : ` · moy ${r.avg} bpm`}${gpsTotal(s) ? ` · <span class="text-sky-300" title="${gpsTotal(s).manual ? 'Distance saisie ou complétée à la main' : 'Distance mesurée par GPS'}">${distIcon(gpsTotal(s).manual)} ${kmTxt(gpsTotal(s).distance)}</span>` : ''}</div></div>
-          <div class="text-right leading-tight shrink-0"><div class="text-[10px] text-slate-400">Activité physique</div><div class="font-bold text-sm text-slate-100 whitespace-nowrap">${fmtUnits(r.manual ? r.unknown : r.z[1] + r.active)}</div><div class="text-[11px] whitespace-nowrap" style="color:${r.manual ? '#94a3b8' : ZONES[2].color}">${r.manual ? 'intensité ?' : 'dont APMV ' + fmtUnits(r.active)}</div></div></button>`;
+          <div class="text-right leading-tight shrink-0"><div class="text-[10px] text-slate-400">Activité physique</div><div class="font-bold text-sm text-slate-100 whitespace-nowrap">${fmtUnits(r.manual || r.noRest ? r.unknown : r.z[1] + r.active)}</div><div class="text-[11px] whitespace-nowrap" style="color:${r.manual || r.noRest ? '#94a3b8' : ZONES[2].color}">${r.manual || r.noRest ? 'intensité ?' : 'dont APMV ' + fmtUnits(r.active)}</div></div></button>`;
       }).join('');
       fitSessionList();
       // les styles de la page peuvent s'appliquer un peu après l'affichage de la liste : nouvelle mesure ensuite
@@ -475,7 +469,8 @@
     function sessionTh(s) {
       const age = (profile && profile.age) || s.age || 21;
       const fcMax = profile && profile.fcMaxMeasured > 0 ? profile.fcMaxMeasured : fcMaxGellish(age);
-      const rest = profile && profile.fcRestMorning > 0 ? profile.fcRestMorning : s.fcRest;   // FC min au réveil prioritaire
+      const rest = effectiveRest(profile) || (s.fcRest > 0 ? s.fcRest : 0);   // FC de repos du profil, appliquée à toutes les sessions
+      if (!rest) return { age, rest: 0, fcMax, t: null, noRest: true };   // ni valeur signalée ni test : pas de bilan par zones
       return { age, rest, ...thresholds(age, rest, fcMax) };
     }
 
@@ -490,8 +485,10 @@
       }
       const z = [0, 0, 0, 0, 0];
       const vals = [];
-      (s.hr || []).forEach(v => { if (v == null) return; vals.push(v); z[zoneIndex(th.t, v)]++; });
+      (s.hr || []).forEach(v => { if (v == null) return; vals.push(v); if (th.t) z[zoneIndex(th.t, v)]++; });
       const total = vals.length;
+      if (th.noRest) return { th, noRest: true, z, total, active: 0, unknown: total, ratio: 0,   // durée connue, intensité inconnue
+        avg: total ? Math.round(vals.reduce((a, b) => a + b, 0) / total) : '--', max: total ? Math.max(...vals) : '--' };
       const active = z[2] + z[3] + z[4];
       return {
         th, z, total, active,
@@ -602,7 +599,7 @@
       el.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div><h2 class="font-bold">Bilan de session${sessionTypeText(s) ? ` <span class="text-polar-400">(${esc(sessionTypeText(s))})</span>` : ''}</h2><p class="text-[11px] text-slate-400">${d.toLocaleDateString('fr-FR')} à ${hourTxt(d)} · durée ${fmtUnits(r.total)}</p></div>
-          <div class="text-[11px] text-slate-400 text-right">Âge ${esc(r.th.age)} ans · FC max ${r.th.fcMax} · FC repos ${esc(r.th.rest || '--')}${profile && profile.fcRestMorning > 0 ? ' (au réveil)' : ''} · FC moy ${r.avg} / max ${r.max} bpm
+          <div class="text-[11px] text-slate-400 text-right">Âge ${esc(r.th.age)} ans · FC max ${r.th.fcMax} · FC repos ${r.th.rest ? esc(r.th.rest) + ' (' + (restSourceTxt(profile) === 'non connue' && s.fcRest > 0 ? 'session' : restSourceTxt(profile)) + ')' : 'non connue'} · FC moy ${r.avg} / max ${r.max} bpm
             <div class="mt-1.5"><button onclick="deleteSession(${i})" class="px-2.5 py-1 bg-slate-800 hover:bg-rose-900/60 border border-slate-700 hover:border-rose-500/40 text-rose-300 rounded-lg text-[11px] font-semibold">🗑 Supprimer cette session</button></div>
           </div>
         </div>
@@ -616,13 +613,18 @@
         <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
           <div class="md:col-span-3 relative h-56 md:h-64 bg-slate-950/50 rounded-xl p-2 border border-slate-800"><canvas id="chart"></canvas></div>
           <div class="md:col-span-2 grid grid-cols-1 gap-3 content-start">
-            ${apBarsHtml(r)}
+            ${r.noRest ? `<div class="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-[12px] text-amber-100 leading-snug">
+                <div class="font-semibold mb-1">Bilan par zones indisponible</div>
+                Aucune FC de repos n'est connue (ni signalée, ni mesurée avec le protocole) : les zones d'intensité et l'APMV ne peuvent pas être calculées.
+                La durée de la session compte dans votre volume d'activité physique.
+                <button onclick="setView('profil')" class="mt-2 block px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-[11px] font-semibold">Renseigner ma FC de repos (Profil)</button>
+              </div>` : apBarsHtml(r)}
           </div>
         </div>
-        <div>
+        ${r.noRest ? '' : `<div>
           <div class="text-[11px] text-slate-400 mb-2">Temps cumulé dans chaque seuil d'intensité d'activité physique</div>
           <div class="grid grid-cols-2 md:grid-cols-5 gap-2">${zoneCells}</div>
-        </div>`;
+        </div>`}`;
       el.classList.remove('hidden');
       drawChart(s, r.th.t);
     }
@@ -730,7 +732,7 @@
     let liveChart = null;
 
     function liveThresholds() {
-      if (own) return thresholds(profile.age, effectiveRest(profile), effectiveFcMax(profile)).t;
+      if (own) return effectiveRest(profile) ? thresholds(profile.age, effectiveRest(profile), effectiveFcMax(profile)).t : null;
       if (streamData) return thresholds(streamData.age, streamData.fcRest, streamData.fcMax).t;
       return null;
     }
@@ -909,8 +911,8 @@
       }
     }, 2000);
 
-    // FC non physiologique (artefact : capteur qui glisse, mauvais contact) : plus de 12 bpm sous ma FC min → écartée.
-    // Pas appliqué aux mesures de FC min / FC max du profil.
+    // FC non physiologique (artefact : capteur qui glisse, mauvais contact) : plus de 12 bpm sous ma FC de repos → écartée.
+    // Pas appliqué aux mesures de FC de repos / FC max du profil.
     function plausibleHr(hr) {
       if (hr == null) return null;
       const floor = effectiveRest(profile) > 0 ? effectiveRest(profile) - 12 : 35;
@@ -1035,7 +1037,7 @@
         const ref = db.collection('profiles').doc(code).collection('sessions').doc(`s${t0s}`);
         await ref.set({
           num: profile.num, sensorId: profile.sensorId || '', t0: t0s, hr: trimmed,
-          age: profile.age || 21, fcRest: effectiveRest(profile) || computeReliableRest(vals),
+          age: profile.age || 21, fcRest: effectiveRest(profile),
           fcMax: effectiveFcMax(profile), source: 'direct-etudiant', savedAt: Date.now(), by: 'etudiant',
           opportunity: (own && own.pendingOpp || {}).opportunity || '', activity: (own && own.pendingOpp || {}).activity || ''
         });
@@ -1121,7 +1123,7 @@
         elapsed = streamData.phase === 'MAIN_SESSION' || streamData.phase === 'FINISHED' ? streamData.elapsed || 0 : 0;
         z = streamData.z || z;
         series = streamSeries.map(x => x.hr);
-        state = streamData.preSession ? 'Mesure de FC min en cours (restez au repos, sans bouger)'
+        state = streamData.preSession ? 'Mesure de la FC de repos en cours (assis, sans bouger ni parler)'
           : ({ MAIN_SESSION: 'Session en cours', FINISHED: 'Session terminée', INACTIVE: 'En attente du démarrage de la session' }[streamData.phase] || '');
       }
 
@@ -1140,7 +1142,7 @@
             </div>
             <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-3 space-y-2">
               <div class="font-semibold text-sm">Je connecte moi-même mon capteur</div>
-              <p class="text-[11px] text-slate-400">Avec Chrome (Android, ordinateur) ou Bluefy (iPhone). Utilisable en cours, où votre FC peut être partagée avec votre enseignant, ou en dehors. La session est enregistrée dans vos bilans. Gardez l'appli ouverte pendant la séance.</p>
+              <p class="text-[11px] text-slate-400">Avec Chrome (Android, ordinateur) ou Bluefy (iPhone). Gardez l'appli ouverte pendant la séance.</p>
               ${ownBtn}
             </div>
           </div>`;
@@ -1172,7 +1174,7 @@
             <div class="text-[11px] text-slate-400">FC actuelle</div>
             <div class="font-mono font-black text-7xl leading-none my-2" style="color:${zc}">${typeof prov !== 'undefined' && prov ? '<span class="hr-wait">--</span>' : (hr || '--')}</div>
             ${typeof prov !== 'undefined' && prov ? '<div class="text-[10px] text-slate-400">recherche de la FC (vérification du port du capteur)…</div>' : ''}
-            <div class="text-sm font-bold" style="color:${zc}">${zi >= 0 ? `Z${zi + 1} ${ZONES[zi].label}` : (t ? '' : 'Zones : renseignez votre FC min (Mon profil)')}</div>
+            <div class="text-sm font-bold" style="color:${zc}">${zi >= 0 ? `Z${zi + 1} ${ZONES[zi].label}` : (t ? '' : 'Zones : renseignez votre FC de repos (Profil)')}</div>
             <div class="font-mono text-lg text-slate-200 mt-2">${fmtLong(elapsed)}</div>
           </div>
           <div class="md:col-span-2 relative h-48 md:h-auto bg-slate-950/50 rounded-xl p-2 border border-slate-800"><canvas id="liveChartCanvas"></canvas></div>
@@ -1204,13 +1206,16 @@
     // Quitter la page pendant une session personnelle : avertissement
     window.addEventListener('beforeunload', e => { if (own && own.running) { e.preventDefault(); e.returnValue = ''; } });
 
-    // ===== Mon profil : âge, FC min (repos), FC max théorique / mesurée =====
-    // FC min : 3 à 5 minutes recommandées ; enregistrement possible dès 60 s (ex. iPhone qui se met en veille pendant la diffusion)
-    const REST_MIN_SECONDS = 60, REST_RECOMMENDED_SECONDS = 180, REST_MAX_SECONDS = 300;
+    // ===== Mon profil : âge, FC de repos, FC max théorique / mesurée =====
+    // FC de repos : protocole du consensus de la Société européenne d'hypertension (Palatini et al., J Hypertens 2016;34:813-821)
+    //  assis, jambes non croisées, 5 min de repos, puis 2 mesures de 30 s (3e si la 2e est plus basse d'au moins 5 bpm)
+    const ESH_REST_SEC = 300, ESH_READ_SEC = 30, ESH_DROP_BPM = 5;
+    const ESH_REF = 'Palatini P. et al. (2016), consensus de la Société européenne d\'hypertension, J Hypertens 34(5):813-821';
     let liveHr = null;   // mesure en direct en cours : { kind, device, ch, samples, seconds, timer, ... }
 
-    // FC de repos retenue : la FC min au réveil (mesure la plus fiable) en priorité, sinon la FC de repos (séance ou saisie)
-    function effectiveRest(p) { return p && p.fcRestMorning > 0 ? p.fcRestMorning : (p && p.fcRest > 0 ? p.fcRest : 0); }
+    // FC de repos retenue : celle du protocole (conditions respectées) en priorité, sinon la valeur signalée
+    function effectiveRest(p) { return p && p.fcRestProtocol > 0 ? p.fcRestProtocol : (p && p.fcRest > 0 ? p.fcRest : 0); }
+    function restSourceTxt(p) { return p && p.fcRestProtocol > 0 ? 'protocole' : (p && p.fcRest > 0 ? 'signalée' : 'non connue'); }
     function effectiveFcMax(p) { return p.fcMaxMeasured > 0 ? p.fcMaxMeasured : fcMaxGellish(p.age || 21); }
 
     // Petites explications repliées (ⓘ) pour alléger la page Profil
@@ -1218,19 +1223,19 @@
     const infoBox = (id, html) => `<div id="${id}" class="hidden text-[11px] text-slate-300 bg-slate-800/60 border border-slate-700 rounded-lg p-2.5 leading-snug">${html}</div>`;
     function toggleInfo(id) { const el = document.getElementById(id); if (el) el.classList.toggle('hidden'); }
     const REST_HOWTO = `<ul class="list-disc ml-4 space-y-0.5">
-              <li>au réveil, <b>avant de vous lever</b> ;</li>
-              <li><b>allongé(e) sur le dos</b>, capteur porté ;</li>
-              <li><b>3 à 5 minutes sans bouger ni parler</b> ;</li>
-              <li>à refaire sur plusieurs matins pour vérifier que la valeur est stable.</li>
+              <li><b>assis(e) confortablement, jambes non croisées</b>, capteur porté ;</li>
+              <li><b>5 minutes de repos</b>, sans bouger ni parler ;</li>
+              <li>puis <b>2 mesures de 30 secondes</b> (une 3e si la 2e est nettement plus basse) ;</li>
+              <li>durée totale : environ 6 minutes.</li>
             </ul>
-            <div class="text-slate-400 mt-1">La valeur la plus basse est retenue (moyenne sur 5 secondes, pour écarter une erreur ponctuelle du capteur).</div>`;
-    // Consignes affichées juste avant de lancer la mesure de la FC min au réveil
+            <div class="text-slate-400 mt-1">La FC de repos est la moyenne des 2 dernières mesures. Protocole : ${ESH_REF}.</div>`;
+    // Consignes affichées juste avant de lancer la mesure de la FC de repos
     function restBriefing(source) {
       if (roBlocked()) return;
       if (liveHr) return;
       document.getElementById('liveModal').classList.remove('hidden');
       document.getElementById('liveBody').innerHTML = `
-        <div class="font-bold text-sm">Mesure de la FC min au réveil</div>
+        <div class="font-bold text-sm">Mesure de la FC de repos</div>
         <div class="text-xs text-slate-200 leading-snug">${REST_HOWTO}</div>
         <div class="flex justify-end gap-2">
           <button onclick="document.getElementById('liveModal').classList.add('hidden')" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">Annuler</button>
@@ -1245,7 +1250,7 @@
       const theo = fcMaxGellish(age);
       const fcMax = effectiveFcMax(profile);
       const rest = effectiveRest(profile) || null;
-      const morning = profile.fcRestMorning > 0;
+      const proto = profile.fcRestProtocol > 0;
       const inp = 'w-24 bg-slate-950 border border-slate-700 rounded-lg p-2 text-sm font-mono text-slate-100 focus:outline-none focus:border-polar-500';
       const btn = 'px-3 py-2 rounded-lg text-xs font-semibold';
       const box = 'bg-slate-900/60 border border-slate-800 rounded-xl p-3 space-y-3';
@@ -1263,7 +1268,7 @@
 
       el.innerHTML = `
         <div class="grid grid-cols-3 gap-2 text-center">
-          <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-2"><div class="text-[10px] text-slate-400">FC min retenue</div><div class="font-mono font-black text-lg">${rest || '--'}</div><div class="text-[9px] ${morning ? 'text-emerald-400' : 'text-slate-500'}">${morning ? 'au réveil' : (rest ? 'en séance' : '')}</div></div>
+          <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-2"><div class="text-[10px] text-slate-400">FC de repos retenue</div><div class="font-mono font-black text-lg">${rest || '--'}</div><div class="text-[9px] ${proto ? 'text-emerald-400' : 'text-slate-500'}">${proto ? 'protocole' : (rest ? 'signalée' : 'non connue')}</div></div>
           <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-2"><div class="text-[10px] text-slate-400">FC max retenue</div><div class="font-mono font-black text-lg">${fcMax}</div><div class="text-[9px] text-slate-500">${profile.fcMaxMeasured > 0 ? 'mesurée' : 'théorique'}</div></div>
           <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-2"><div class="text-[10px] text-slate-400">FC de réserve</div><div class="font-mono font-black text-lg text-polar-400">${rest ? Math.max(10, fcMax - rest) : '--'}</div></div>
         </div>
@@ -1279,26 +1284,27 @@
         </div>
 
         <div class="${box}">
-          <div class="font-semibold text-sm">FC minimale (de repos)${info('infoRest')}</div>
-          ${infoBox('infoRest', "Si la case « au réveil » est remplie, c'est elle qui est utilisée ; videz-la pour revenir à la FC de repos en séance.")}
+          <div class="font-semibold text-sm">FC de repos${info('infoRest')}</div>
+          ${infoBox('infoRest', "La FC de repos mesurée avec le protocole, conditions respectées (case de droite), est utilisée en priorité. Sinon, c'est la valeur signalée (case de gauche) qui est utilisée. Elle s'applique à toutes vos sessions. Sans aucune des deux, pas de bilan par zones d'intensité.")}
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <div class="text-[11px] text-slate-400 mb-1">FC de repos (en séance)</div>
+              <div class="text-[11px] text-slate-400 mb-1">Signalée</div>
               <input id="pfRest" type="number" min="30" max="150" value="${profile.fcRest > 0 ? profile.fcRest : ''}" placeholder="--" class="${inp}">
-              <div class="text-[10px] text-slate-500 mt-1 leading-snug">Mesurée en début de séance (bouton FC MIN de l'enseignant) ou saisie.</div>
+              <div class="text-[10px] text-slate-500 mt-1 leading-snug">Indiquée par vous, ou mesurée sans respecter les conditions du protocole.</div>
             </div>
             <div>
-              <div class="text-[11px] text-emerald-300 mb-1 font-semibold">FC min au réveil</div>
-              <input id="pfRestMorning" type="number" min="30" max="150" value="${morning ? profile.fcRestMorning : ''}" placeholder="vide" class="${inp}">
-              <div class="text-[10px] text-slate-500 mt-1 leading-snug">Mesure la plus fiable : elle est utilisée en priorité.</div>
+              <div class="text-[11px] text-emerald-300 mb-1 font-semibold">Protocole</div>
+              <div class="${inp} bg-slate-800 ${proto ? 'text-emerald-300' : 'text-slate-500'}">${proto ? profile.fcRestProtocol : '--'}</div>
+              <div class="text-[10px] text-slate-500 mt-1 leading-snug">${proto && profile.fcRestProtocolAt ? 'Mesurée le ' + new Date(profile.fcRestProtocolAt).toLocaleDateString('fr-FR') + '. ' : ''}Conditions respectées : utilisée en priorité.</div>
               ${info('infoHowto', 'ⓘ Comment mesurer ?').replace('ml-1 ', '')}
+              ${proto ? `<button onclick="if(confirm('Effacer la FC de repos mesurée avec le protocole ?'))saveProfil({ fcRestProtocol: 0, fcRestProtocolAt: 0 })" class="ml-2 text-[11px] text-slate-400 hover:text-rose-300 underline">effacer</button>` : ''}
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button onclick="saveProfil({ fcRest: parseInt(document.getElementById('pfRest').value, 10) || 0, fcRestMorning: parseInt(document.getElementById('pfRestMorning').value, 10) || 0 })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
+            <button onclick="saveProfil({ fcRest: parseInt(document.getElementById('pfRest').value, 10) || 0 })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
           </div>
           ${infoBox('infoHowto', REST_HOWTO)}
-          ${measureBtns('rest', 'Mesurer ma FC min au réveil')}
+          ${measureBtns('rest', 'Mesurer ma FC de repos')}
         </div>
 
         <div class="${box}">
@@ -1321,7 +1327,7 @@
         </div>
 
         <div id="pfStatus" class="text-[11px] text-slate-400"></div>
-        <p class="text-[10px] text-slate-500">L'âge, la FC max et la FC min au réveil s'appliquent aussi à vos sessions passées, qui sont recalculées. Sans FC min au réveil, chaque session garde la FC de repos enregistrée avec elle.</p>
+        <p class="text-[10px] text-slate-500">L'âge, la FC max et la FC de repos s'appliquent aussi à vos sessions passées, qui sont recalculées.</p>
 
         <div class="p-3 rounded-xl border border-slate-700 bg-slate-950/40 space-y-2">
           <div class="text-xs font-semibold text-slate-200">🔗 Mon lien personnel</div>
@@ -1334,7 +1340,7 @@
         </div>`;
     }
 
-    // Zones d'intensité personnelles (méthode de la FC de réserve) : affichées seulement si la FC min est connue
+    // Zones d'intensité personnelles (méthode de la FC de réserve) : affichées seulement si la FC de repos est connue
     function profileZonesHtml(age, rest, fcMax) {
       const t = rest ? thresholds(age, rest, fcMax).t : null;
       const ranges = t ? [`≤ ${t.Z1 - 1}`, `${t.Z1} – ${t.Z2 - 1}`, `${t.Z2} – ${t.Z3 - 1}`, `${t.Z3} – ${t.Z4 - 1}`, `≥ ${t.Z4}`] : null;   // bornes incluses, identiques au calcul
@@ -1347,13 +1353,13 @@
       return `<div>
           <div class="text-[11px] text-slate-400 mb-1.5">Mes zones d'intensité</div>
           <div class="grid grid-cols-5 gap-1.5">${cells}</div>
-          ${ranges ? '' : `<p class="text-[11px] text-amber-200 mt-1.5">Vos zones seront calculées dès que votre FC min sera connue : mesurez-la ou saisissez-la ci-dessous.</p>`}
+          ${ranges ? '' : `<p class="text-[11px] text-amber-200 mt-1.5">Vos zones seront calculées dès que votre FC de repos sera connue : mesurez-la ou saisissez-la ci-dessous.</p>`}
         </div>`;
     }
 
     function pfStatus(m) { const el = document.getElementById('pfStatus'); if (el) el.textContent = m || ''; }
 
-    // Seuls l'âge, la FC min et la FC max mesurée peuvent être modifiés par l'utilisateur
+    // Seuls l'âge, la FC de repos et la FC max mesurée peuvent être modifiés par l'utilisateur
     async function saveProfil(change) {
       if (roBlocked()) return;
       const next = {
@@ -1362,14 +1368,14 @@
         fcMaxMeasured: profile.fcMaxMeasured > 0 ? profile.fcMaxMeasured : 0,
         ...change
       };
-      // FC min au réveil : envoyée seulement si elle existe ou change (champ nouveau dans les règles de la base)
-      if (!('fcRestMorning' in change)) { if (profile.fcRestMorning > 0) next.fcRestMorning = profile.fcRestMorning; }
+      // FC de repos du protocole : conservée si elle existe
+      if (!('fcRestProtocol' in change) && profile.fcRestProtocol > 0) { next.fcRestProtocol = profile.fcRestProtocol; next.fcRestProtocolAt = profile.fcRestProtocolAt || 0; }
       if (!(next.age >= 3 && next.age <= 99)) { pfStatus("Âge invalide (3 à 99 ans)."); return false; }
-      if (next.fcRest && !(next.fcRest >= 30 && next.fcRest <= 150)) { pfStatus('FC min invalide (30 à 150 bpm).'); return false; }
+      if (next.fcRest && !(next.fcRest >= 30 && next.fcRest <= 150)) { pfStatus('FC de repos invalide (30 à 150 bpm).'); return false; }
       if (next.fcMaxMeasured && !(next.fcMaxMeasured >= 100 && next.fcMaxMeasured <= 230)) { pfStatus('FC max invalide (100 à 230 bpm).'); return false; }
-      if (next.fcRestMorning && !(next.fcRestMorning >= 30 && next.fcRestMorning <= 150)) { pfStatus('FC min au réveil invalide (30 à 150 bpm).'); return false; }
-      if (next.fcRest && next.fcRest >= effectiveFcMax(next)) { pfStatus('La FC min doit être inférieure à la FC max.'); return false; }
-      if (next.fcRestMorning && next.fcRestMorning >= effectiveFcMax(next)) { pfStatus('La FC min au réveil doit être inférieure à la FC max.'); return false; }
+      if (next.fcRestProtocol && !(next.fcRestProtocol >= 30 && next.fcRestProtocol <= 150)) { pfStatus('FC de repos invalide (30 à 150 bpm).'); return false; }
+      if (next.fcRest && next.fcRest >= effectiveFcMax(next)) { pfStatus('La FC de repos doit être inférieure à la FC max.'); return false; }
+      if (next.fcRestProtocol && next.fcRestProtocol >= effectiveFcMax(next)) { pfStatus('La FC de repos doit être inférieure à la FC max.'); return false; }
       try {
         await db.collection('profiles').doc(code).update({ ...next, updatedAt: Date.now() });
         Object.assign(profile, next);
@@ -1377,7 +1383,7 @@
         pfStatus('Profil enregistré.');
         return true;
       } catch (e) {
-        pfStatus('Enregistrement impossible : ' + (e.code || e.message) + (e.code === 'permission-denied' && 'fcRestMorning' in next ? " (règles de la base : le champ « fcRestMorning » doit être autorisé)" : ''));
+        pfStatus('Enregistrement impossible : ' + (e.code || e.message));
         return false;
       }
     }
@@ -1399,10 +1405,40 @@
       if (liveHr.current != null) {
         liveHr.seconds++;
         liveHr.samples.push(liveHr.current);
-        liveHr.best = liveHr.kind === 'rest' ? computeReliableRest(liveHr.samples) : Math.max(liveHr.best || 0, liveHr.current);
-        if (liveHr.kind === 'rest' && liveHr.seconds >= REST_MAX_SECONDS) { finishLiveMeasure(); return; }
+        if (liveHr.kind === 'rest') { if (eshTick(liveHr)) { finishLiveMeasure(); return; } }
+        else liveHr.best = Math.max(liveHr.best || 0, liveHr.current);
       }
       renderLive();
+    }
+
+    // Protocole ESH : repos 5 min (non retenu), mesure 1 et mesure 2 de 30 s, mesure 3 si la 2e est plus basse d'au moins 5 bpm.
+    // Renvoie true quand le protocole est terminé ; le résultat est dans l.best, le détail dans l.readings.
+    function eshTick(l) {
+      const t = l.seconds, R = ESH_REST_SEC, D = ESH_READ_SEC;
+      l.reads = l.reads || [[], [], []];
+      const k = t > R ? Math.floor((t - R - 1) / D) : -1;   // n° de la mesure en cours (0, 1, 2)
+      if (k >= 0 && k <= 2) l.reads[k].push(l.current);
+      const mean = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
+      if (t === R + 2 * D) {
+        const r1 = mean(l.reads[0]), r2 = mean(l.reads[1]);
+        l.readings = [r1, r2];
+        if (r1 - r2 >= ESH_DROP_BPM) { l.third = true; return false; }
+        l.best = Math.round((r1 + r2) / 2);
+        return true;
+      }
+      if (l.third && t === R + 3 * D) {
+        const r3 = mean(l.reads[2]);
+        l.readings.push(r3);
+        l.best = Math.round((l.readings[1] + r3) / 2);
+        return true;
+      }
+      return false;
+    }
+    function eshPhaseTxt(l) {
+      const t = l.seconds, R = ESH_REST_SEC, D = ESH_READ_SEC;
+      if (t < R) return `Repos assis, sans bouger ni parler : 1re mesure dans ${fmt(R - t)}`;
+      const k = Math.floor((t - R) / D), left = D - ((t - R) % D);
+      return `Mesure ${k + 1}${l.third || k < 2 ? '' : ''} en cours… (${fmt(left)})`;
     }
 
     async function startLiveMeasure(kind, source) {
@@ -1469,7 +1505,11 @@
     async function keepLiveResult() {
       const l = liveHr;
       if (!l || !l.best) return;
-      const ok = await saveProfil(l.kind === 'rest' ? { fcRestMorning: l.best } : { fcMaxMeasured: l.best });
+      // Conditions du protocole respectées : case « protocole » ; sinon la valeur va dans la case « signalée »
+      const ok2h = !!(document.getElementById('eshOk') || {}).checked;
+      const ok = await saveProfil(l.kind === 'rest'
+        ? (ok2h ? { fcRestProtocol: l.best, fcRestProtocolAt: Date.now() } : { fcRest: l.best })
+        : { fcMaxMeasured: l.best });
       if (ok) closeLiveMeasure();
       else renderLive();
     }
@@ -1479,7 +1519,7 @@
       const l = liveHr;
       if (!el || !l) return;
       const rest = l.kind === 'rest';
-      const title = (rest ? 'Mesure de la FC min au réveil' : 'Mesure de la FC max')
+      const title = (rest ? 'Mesure de la FC de repos' : 'Mesure de la FC max')
         + `<div class="text-[10px] font-normal text-slate-400">${l.source === 'stream' ? "Capteur appairé dans l'espace enseignant" : 'Mon capteur'}</div>`;
       if (!message && l.source !== 'stream' && !l.done && wornPending(l)) message = 'Vérification que le capteur est porté (≈ 20 s) : le chronomètre démarre ensuite.';
       if (!message && l.source !== 'stream' && !l.done && isWorn(l) === false) message = 'Capteur non porté (pas de contact avec la peau) : le chronomètre reprend dès que le capteur est porté.';
@@ -1489,14 +1529,12 @@
           <div class="flex justify-end"><button onclick="closeLiveMeasure()" class="px-3 py-2 bg-slate-800 rounded-lg text-xs">Fermer</button></div>`;
         return;
       }
-      const t = rest ? `${fmt(l.seconds)} / ${fmt(REST_MAX_SECONDS)}` : fmt(l.seconds);
-      const canStop = rest ? l.seconds >= REST_MIN_SECONDS : l.seconds >= 1;
-      const pct = rest ? Math.min(100, Math.round(l.seconds / REST_MAX_SECONDS * 100)) : 0;
+      const total = ESH_REST_SEC + (l.third ? 3 : 2) * ESH_READ_SEC;
+      const t = rest ? `${fmt(l.seconds)} / ${fmt(total)}` : fmt(l.seconds);
+      const canStop = !rest && l.seconds >= 1;   // le protocole de FC de repos va jusqu'au bout
+      const pct = rest ? Math.min(100, Math.round(l.seconds / total * 100)) : 0;
       const hint = rest
-        ? (l.done
-            ? (l.seconds < REST_RECOMMENDED_SECONDS ? `Mesure terminée (${fmt(l.seconds)} : plus courte que les 3 à 5 minutes recommandées, valeur à confirmer).` : 'Mesure terminée.')
-            : (l.seconds < REST_MIN_SECONDS ? `Restez allongé(e), sans bouger ni parler… (terminer possible dans ${fmt(REST_MIN_SECONDS - l.seconds)})`
-              : (l.seconds < REST_RECOMMENDED_SECONDS ? `Vous pouvez terminer, mais 3 à 5 minutes sont recommandées (encore ${fmt(REST_RECOMMENDED_SECONDS - l.seconds)} pour 3 min).` : 'Vous pouvez terminer, ou attendre les 5 minutes.')))
+        ? (l.done ? `Mesures : ${(l.readings || []).join(' / ')} bpm · FC de repos = moyenne des 2 dernières.` : eshPhaseTxt(l))
         : (l.done ? 'Enregistrement terminé.' : 'Effort en cours : terminez à la fin du test.');
       el.innerHTML = `
         <div class="font-bold text-sm">${title}</div>
@@ -1508,10 +1546,13 @@
           ${rest ? `<div class="h-1.5 rounded-full bg-slate-800 overflow-hidden mt-2"><div class="h-full bg-polar-500" style="width:${pct}%"></div></div>` : ''}
         </div>
         <div class="text-center bg-slate-900/60 border border-slate-800 rounded-xl p-2">
-          <div class="text-[11px] text-slate-400">${rest ? 'FC min retenue' : 'FC max atteinte'}</div>
+          <div class="text-[11px] text-slate-400">${rest ? 'FC de repos' : 'FC max atteinte'}</div>
           <div class="font-mono font-black text-2xl">${l.best || '--'} <span class="text-xs text-slate-400">bpm</span></div>
         </div>
         <p class="text-[11px] text-slate-400 text-center">${hint}</p>
+        ${rest && l.done && l.best ? `<label class="flex items-start gap-2 text-xs text-slate-200 bg-slate-900/60 border border-slate-700 rounded-lg p-2.5">
+          <input id="eshOk" type="checkbox" class="mt-0.5 w-4 h-4 accent-emerald-500">
+          <span>Je n'ai fait ni exercice, ni pris de café, d'alcool ou de tabac depuis 2 heures.</span></label>` : ''}
         <div class="flex flex-wrap justify-end gap-2">
           <button onclick="closeLiveMeasure()" class="px-3 py-2 bg-slate-800 rounded-lg text-xs">Annuler</button>
           ${l.done
@@ -1593,7 +1634,7 @@
             if (!days[key]) days[key] = { z: [0, 0, 0, 0, 0], sessions: [], age: s.age };
           }
           if (v == null) return;
-          days[key].z[zoneIndex(th.t, v)]++;
+          if (th.t) days[key].z[zoneIndex(th.t, v)]++; else days[key].unknown = (days[key].unknown || 0) + 1;   // sans FC de repos : intensité inconnue
           if (!touched.has(key)) { touched.add(key); days[key].sessions.push(idx); }
         });
       });
@@ -2597,7 +2638,7 @@
               importStatus(`Enregistrement de la séance ${i + 1}…`);
               await ref.set({
                 num: profile.num, sensorId: profile.sensorId || c.sid, t0: t0ms, hr,
-                age: profile.age || 21, fcRest: effectiveRest(profile) || computeReliableRest(vals),
+                age: profile.age || 21, fcRest: effectiveRest(profile),
                 fcMax: effectiveFcMax(profile),
                 opportunity: choice[i].opportunity, activity: choice[i].activity,
                 source: 'capteur-etudiant', savedAt: Date.now(), by: 'etudiant'
