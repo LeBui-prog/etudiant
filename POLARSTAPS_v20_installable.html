@@ -192,12 +192,16 @@
   </div>
 
   <main class="flex-1 p-3 md:p-6 max-w-7xl mx-auto w-full space-y-6">
+    <div id="backBaseBar" class="hidden">
+      <button onclick="backToBase()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100">← Retour à la base</button>
+    </div>
     <div id="liveMonitorSection" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div class="lg:col-span-4 space-y-4">
         <div class="flex flex-wrap items-center justify-center gap-2">
           <h3 class="font-bold text-sm text-slate-200 flex items-center space-x-2 whitespace-nowrap">
             <i data-lucide="users" class="w-4 h-4 text-polar-500"></i>
             <span>Utilisateurs Connectés (<span id="connectedCount">0</span>)</span>
+            <span id="groupChip" onclick="openDbModal()" class="hidden cursor-pointer text-[11px] font-semibold text-sky-200 bg-sky-500/10 border border-sky-500/40 px-2 py-0.5 rounded-lg" title="Groupe actif (à changer dans la Base)"></span>
           </h3>
 
           <div class="flex items-center space-x-1.5 whitespace-nowrap">
@@ -2871,7 +2875,35 @@
     const STUDENT_URL_KEY = 'staps_polar_student_page_url';
     const MAX_SESSION_SECONDS = 21600;   // 6 h par session
 
-    const dbState = { ready: false, user: null, teacher: false, profiles: {}, sessionsCache: [] };
+    const dbState = { ready: false, user: null, teacher: false, profiles: {}, sessionsCache: [], groups: [], allProfiles: [], hidePaused: false };
+    // ===== Groupes : un utilisateur = un groupe + un n° (QR permanents par groupe) =====
+    const GROUP_KEY = 'polarstaps_groupe_actif';
+    const DEFAULT_GROUP = 'g1';
+    function curGroup() { try { return localStorage.getItem(GROUP_KEY) || DEFAULT_GROUP; } catch (e) { return DEFAULT_GROUP; } }
+    function setCurGroup(id) { try { localStorage.setItem(GROUP_KEY, id); } catch (e) {} }
+    function groupName(id) { const g = dbState.groups.find(x => x.id === id); return g ? g.name : 'Groupe 1'; }
+    function profGroup(p) { return (p && p.group) || DEFAULT_GROUP; }
+    async function loadGroups() {
+      const snap = await fbDb.collection('groups').get();
+      dbState.groups = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      if (!dbState.groups.length) {   // premier passage : les utilisateurs existants sont rangés dans « Groupe 1 »
+        const g = { name: 'Groupe 1', createdAt: Date.now() };
+        await fbDb.collection('groups').doc(DEFAULT_GROUP).set(g);
+        dbState.groups = [{ id: DEFAULT_GROUP, ...g }];
+      }
+      if (!dbState.groups.some(g => g.id === curGroup())) setCurGroup(dbState.groups[0].id);
+      // profils créés avant les groupes : rattachés au groupe 1 (une seule fois)
+      const all = await fbDb.collection('profiles').get();
+      const batch = fbDb.batch(); let n = 0;
+      all.docs.forEach(d => { if (!d.data().group) { batch.update(d.ref, { group: DEFAULT_GROUP, groupName: groupName(DEFAULT_GROUP) }); n++; } });
+      if (n) await batch.commit();
+    }
+    function refreshGroupChip() {
+      const el = document.getElementById('groupChip');
+      if (!el) return;
+      el.textContent = dbState.teacher ? 'Groupe : ' + groupName(curGroup()) : '';
+      el.classList.toggle('hidden', !dbState.teacher);
+    }
     let fbAuth = null, fbDb = null;
 
     function initFirebase() {
@@ -2890,10 +2922,11 @@
             try {
               const t = await fbDb.collection('teachers').doc(user.uid).get();
               dbState.teacher = t.exists;
-              if (dbState.teacher) await loadProfiles();
+              if (dbState.teacher) { await loadGroups(); await loadProfiles(); }
             } catch (e) { console.warn('Vérification enseignant impossible', e); }
           }
           refreshDbButton();
+          refreshGroupChip();
           renderDbModal();
         });
       } catch (e) {
@@ -2929,10 +2962,12 @@
     }
 
     // Profils actifs, indexés par n° d'utilisateur
+    // Profils actifs ; dbState.profiles ne contient que ceux du groupe actif (indexés par n°)
     async function loadProfiles() {
       const snap = await fbDb.collection('profiles').where('active', '==', true).get();
-      const map = {};
-      snap.docs.forEach(d => { const x = d.data(); map[x.num] = { code: d.id, ...x }; });
+      dbState.allProfiles = snap.docs.map(d => ({ code: d.id, ...d.data() }));
+      const map = {}, g = curGroup();
+      dbState.allProfiles.filter(x => profGroup(x) === g).forEach(x => { map[x.num] = x; });
       dbState.profiles = map;
     }
 
@@ -3001,10 +3036,14 @@
         fcRest: 0,
         fcMaxMeasured: 0,
         active: true,
+        paused: false,
+        group: curGroup(),
+        groupName: groupName(curGroup()),
         createdAt: Date.now()
       };
       await fbDb.collection('profiles').doc(code).set(data);
       dbState.profiles[num] = { code, ...data };
+      dbState.allProfiles.push(dbState.profiles[num]);
       return dbState.profiles[num];
     }
 
@@ -3015,6 +3054,14 @@
       dot.style.background = !dbState.ready ? '#64748b' : (dbState.teacher ? '#10b981' : (dbState.user ? '#f59e0b' : '#64748b'));
     }
 
+    // Retour à la base depuis un bilan ouvert depuis la base : même n° choisi, même liste, mêmes sessions cochées
+    async function backToBase() {
+      await openDbModal();
+      const sel = document.getElementById('dbSessionsNum');
+      if (sel && dbState.backSel) sel.value = dbState.backSel;
+      renderSessionsList();
+      (dbState.backChecked || []).forEach(i => { const cb = document.querySelector(`#dbSessionsList input[data-si="${i}"]`); if (cb) cb.checked = true; });
+    }
     async function openDbModal() {
       document.getElementById('dbModal').classList.remove('hidden');
       renderDbModal();
@@ -3084,7 +3131,7 @@
           <td class="p-1.5 font-mono text-amber-400">${escHtml(id)}</td>
           <td class="p-1.5"><input type="number" min="3" max="99" value="${p ? p.age : ''}" ${p ? '' : 'disabled'} onchange="saveProfileAge(${num}, this.value)" class="${inp} w-16 p-1"></td>
           <td class="p-1.5 font-mono text-[11px] text-slate-300">${p ? `${profRest(p) || '--'}${p.fcRestMorning > 0 ? ' <span class="text-emerald-400" title="FC min mesurée au réveil">réveil</span>' : (p.fcRest > 0 ? ' <span class="text-amber-300" title="Pas de FC min au réveil : FC de repos mesurée en séance ou saisie">séance</span>' : '')} / ${p.fcMaxMeasured > 0 ? p.fcMaxMeasured + ' <span class="text-emerald-400">mes.</span>' : calcFcMaxGellish(p.age || 21)}` : ''}</td>
-          <td class="p-1.5 text-[11px] ${p ? 'text-emerald-400' : 'text-slate-500'}">${p ? 'QR actif' : 'Pas de QR'}</td>
+          <td class="p-1.5 text-[11px] ${p ? (p.paused ? 'text-amber-300' : 'text-emerald-400') : 'text-slate-500'}">${p ? (p.paused ? '⏸ En pause' : 'QR actif') : 'Pas de QR'}</td>
           <td class="p-1.5 text-right whitespace-nowrap">
             ${p ? `<button onclick="showQr(${num})" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">QR</button>
                    <button onclick="renewQr(${num})" class="${btn} bg-slate-800 hover:bg-rose-900/50 text-rose-300" title="Nouvel étudiant sur ce capteur : l'ancien QR ne fonctionne plus">Nouveau QR</button>`
@@ -3099,6 +3146,8 @@
           <span class="text-emerald-300">Connecté : ${escHtml(dbState.user.email)}</span>
           <button onclick="dbLogout()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-300">Se déconnecter</button>
         </div>
+
+        ${groupBarHtml(btn)}
 
         <label class="flex items-start gap-2 text-xs text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg p-2">
           <input type="checkbox" ${liveStreamEnabled() ? 'checked' : ''} onchange="setLiveStreamEnabled(this.checked)" class="mt-0.5 w-4 h-4 accent-rose-600">
@@ -3172,6 +3221,145 @@
       } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
     }
 
+    function groupPaused(id) {
+      const ps = dbState.allProfiles.filter(x => profGroup(x) === id);
+      return ps.length > 0 && ps.every(x => x.paused);
+    }
+    function groupBarHtml(btn) {
+      const g = curGroup();
+      const list = dbState.groups.filter(x => x.id === g || !(dbState.hidePaused && groupPaused(x.id)));
+      const opts = list.map(x => `<option value="${x.id}" ${x.id === g ? 'selected' : ''} ${groupPaused(x.id) ? 'style="color:#94a3b8"' : ''}>${escHtml(x.name)}${groupPaused(x.id) ? ' (en pause)' : ''}</option>`).join('');
+      return `<div class="flex flex-wrap items-center gap-2 bg-slate-900/60 border border-sky-500/40 rounded-lg p-2">
+          <span class="text-[11px] font-semibold text-sky-200">Groupe actif</span>
+          <select onchange="switchGroup(this.value)" class="bg-slate-950 border border-sky-500/50 rounded-lg py-1.5 text-xs text-slate-100">${opts}</select>
+          <button onclick="newGroup()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">+ Nouveau groupe</button>
+          <button onclick="renameGroup()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Renommer</button>
+          <button onclick="openGroupAction('pause')" class="${btn} bg-slate-800 hover:bg-slate-700 text-amber-200">⏸ Pause / réactiver…</button>
+          <button onclick="openGroupAction('delete')" class="${btn} bg-slate-800 hover:bg-rose-900/50 text-rose-300">Supprimer…</button>
+          <label class="ml-auto inline-flex items-center gap-1 text-[11px] text-slate-400"><input type="checkbox" ${dbState.hidePaused ? 'checked' : ''} onchange="dbState.hidePaused = this.checked; renderDbModal()" class="accent-sky-500"> masquer les groupes en pause</label>
+          <span class="w-full text-[10px] text-slate-500">Les capteurs appairés, les QR, les sessions et les bilans enregistrés concernent le groupe actif.</span>
+        </div>`;
+    }
+    async function switchGroup(id) {
+      if (state.students.some(s => !s.imported && s.characteristic) && !confirm('Des capteurs sont appairés : ils seront associés aux utilisateurs du nouveau groupe. Continuer ?')) { renderDbModal(); return; }
+      setCurGroup(id);
+      dbState.sessionsCache = [];
+      await loadProfiles();
+      state.students.filter(s => !s.imported).forEach(applyProfileToStudent);
+      refreshGroupChip(); renderDbModal();
+      try { renderStudentsGrid(); } catch (e) {}
+      showToast('Groupe actif : ' + groupName(id), 'success');
+    }
+    async function newGroup() {
+      const name = (prompt('Nom du nouveau groupe (ex. L1-G2, TD3, Personnel) :') || '').trim();
+      if (!name) return;
+      if (dbState.groups.some(g => g.name.toLowerCase() === name.toLowerCase())) { showToast('Ce nom de groupe existe déjà.', 'info'); return; }
+      try {
+        const id = 'g' + Date.now();
+        const g = { name: name.slice(0, 40), createdAt: Date.now() };
+        await fbDb.collection('groups').doc(id).set(g);
+        dbState.groups.push({ id, ...g });
+        await switchGroup(id);
+      } catch (e) { showToast('Création impossible : ' + (e.code || e.message), 'error'); }
+    }
+    async function renameGroup() {
+      const id = curGroup();
+      const name = (prompt('Nouveau nom du groupe :', groupName(id)) || '').trim().slice(0, 40);
+      if (!name || name === groupName(id)) return;
+      try {
+        await fbDb.collection('groups').doc(id).update({ name });
+        dbState.groups.find(g => g.id === id).name = name;
+        // nom du groupe recopié dans les profils (affiché dans l'espace utilisateur)
+        const snap = await fbDb.collection('profiles').where('group', '==', id).get();
+        const batch = fbDb.batch(); snap.docs.forEach(d => batch.update(d.ref, { groupName: name })); await batch.commit();
+        await loadProfiles(); refreshGroupChip(); renderDbModal();
+        showToast('Groupe renommé.', 'success');
+      } catch (e) { showToast('Opération impossible : ' + (e.code || e.message), 'error'); }
+    }
+    // Pause / réactivation et suppression : tout le groupe coché par défaut, exceptions à décocher
+    async function openGroupAction(kind) {
+      const id = curGroup();
+      let list;
+      try {
+        const snap = await fbDb.collection('profiles').where('group', '==', id).get();
+        list = snap.docs.map(d => ({ code: d.id, ref: d.ref, ...d.data() })).filter(x => kind === 'delete' || x.active).sort((a, b) => a.num - b.num || (b.active ? 1 : 0) - (a.active ? 1 : 0));
+      } catch (e) { showToast('Lecture impossible : ' + (e.code || e.message), 'error'); return; }
+      dbState.groupAction = { kind, list };
+      const rows = list.map((x, i) => `<label class="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800 bg-slate-900/60 text-xs cursor-pointer">
+          <input type="checkbox" data-gi="${i}" checked class="w-4 h-4 accent-rose-600">
+          <span class="font-mono font-bold text-slate-200 w-14">N° ${x.num}</span>
+          <span class="flex-1 text-slate-400">capteur ${escHtml(x.sensorId || '?')}${x.active ? '' : ' · ancien QR'}</span>
+          <span class="text-[11px] ${x.paused ? 'text-amber-300' : 'text-emerald-400'}">${x.active ? (x.paused ? '⏸ en pause' : 'actif') : ''}</span></label>`).join('');
+      const title = kind === 'pause' ? `Mettre en pause ou réactiver · ${escHtml(groupName(id))}` : `Supprimer des QR et leurs données · ${escHtml(groupName(id))}`;
+      const help = kind === 'pause'
+        ? "En pause, l'utilisateur consulte encore ses sessions et son suivi mais ne peut plus rien ajouter ni modifier. Ses données sont conservées. Décochez les exceptions."
+        : "Suppression définitive des QR cochés et de toutes leurs données (profil, sessions, distances). Une sauvegarde JSON est téléchargée juste avant. Décochez les exceptions.";
+      const btns = kind === 'pause'
+        ? `<button onclick="applyGroupAction('pause')" class="px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-semibold">⏸ Mettre en pause</button>
+           <button onclick="applyGroupAction('resume')" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold">▶ Réactiver</button>`
+        : `${list.length ? `<label class="mr-auto inline-flex items-center gap-1 text-[11px] text-slate-300"><input id="delGroupToo" type="checkbox" class="accent-rose-600"> supprimer aussi le groupe s'il devient vide</label>` : ''}
+           <button onclick="applyGroupAction('delete')" class="px-3 py-2 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-semibold">${list.length ? 'Supprimer définitivement' : 'Supprimer le groupe'}</button>`;
+      document.getElementById('oppProfBody').innerHTML = `
+        <div class="font-bold text-sm text-slate-100">${title}</div>
+        <p class="text-[11px] text-slate-400">${help}</p>
+        ${list.length ? `<div class="flex gap-3 text-[11px]"><button onclick="document.querySelectorAll('#oppProfBody input[data-gi]').forEach(c=>c.checked=true)" class="text-sky-300 underline">tout cocher</button><button onclick="document.querySelectorAll('#oppProfBody input[data-gi]').forEach(c=>c.checked=false)" class="text-sky-300 underline">tout décocher</button></div>` : '<p class="text-xs text-slate-500 italic">Aucun utilisateur dans ce groupe.</p>'}
+        <div class="max-h-72 overflow-y-auto space-y-1">${rows}</div>
+        <div class="flex flex-wrap justify-end items-center gap-2">
+          <button onclick="document.getElementById('oppProfModal').classList.add('hidden')" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs">Annuler</button>
+          ${btns}
+        </div>`;
+      document.getElementById('oppProfModal').classList.remove('hidden');
+    }
+    async function applyGroupAction(action) {
+      const ga = dbState.groupAction; if (!ga) return;
+      const sel = Array.from(document.querySelectorAll('#oppProfBody input[data-gi]:checked')).map(c => ga.list[+c.dataset.gi]);
+      const id = curGroup();
+      try {
+        if (action === 'pause' || action === 'resume') {
+          if (!sel.length) { showToast('Cochez au moins un utilisateur.', 'info'); return; }
+          const batch = fbDb.batch();
+          sel.forEach(x => batch.update(x.ref, { paused: action === 'pause', pausedAt: action === 'pause' ? Date.now() : 0 }));
+          await batch.commit();
+          showToast(`${sel.length} utilisateur(s) ${action === 'pause' ? 'mis en pause' : 'réactivé(s)'}.`, 'success');
+        } else {
+          const groupToo = ga.list.length === 0 || (document.getElementById('delGroupToo') || {}).checked;
+          if (sel.length) {
+            if (!confirm(`Supprimer définitivement ${sel.length} QR et TOUTES leurs données (sessions, distances) ? Cette action est irréversible.`)) return;
+            if (!confirm('Dernière confirmation : la suppression ne pourra pas être annulée. Une sauvegarde JSON va être téléchargée. Continuer ?')) return;
+            const backup = { exportedAt: new Date().toISOString(), group: { id, name: groupName(id) }, profiles: [] };
+            for (const x of sel) {
+              const ss = await x.ref.collection('sessions').get();
+              let gg = { docs: [] }; try { gg = await x.ref.collection('gps').get(); } catch (e) {}
+              const { ref, ...data } = x;
+              backup.profiles.push({ ...data, sessions: ss.docs.map(d => ({ id: d.id, ...d.data() })), gps: gg.docs.map(d => ({ id: d.id, ...d.data() })) });
+              x._docs = ss.docs.concat(gg.docs);
+            }
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
+            a.download = `sauvegarde_${groupName(id).replace(/[^A-Za-z0-9_-]+/g, '_')}_${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            for (const x of sel) {
+              for (const d of x._docs) await d.ref.delete();
+              await x.ref.delete();
+            }
+            showToast(`${sel.length} QR et leurs données supprimés.`, 'success');
+          }
+          const left = ga.list.length - sel.length;
+          if (groupToo && left === 0) {
+            if (dbState.groups.length <= 1) showToast('Le dernier groupe est conservé (au moins un groupe est nécessaire).', 'info');
+            else {
+              await fbDb.collection('groups').doc(id).delete();
+              dbState.groups = dbState.groups.filter(g => g.id !== id);
+              setCurGroup(dbState.groups[0].id);
+              showToast('Groupe supprimé.', 'success');
+            }
+          }
+        }
+        document.getElementById('oppProfModal').classList.add('hidden');
+        await loadProfiles(); refreshGroupChip(); renderDbModal();
+      } catch (e) { showToast('Opération impossible : ' + (e.code || e.message), 'error'); }
+    }
+
     async function createQr(num) {
       try { await createProfileFor(num, false); renderDbModal(); showQr(num); }
       catch (e) { showToast('Création impossible : ' + (e.code || e.message), 'error'); }
@@ -3203,7 +3391,7 @@
       if (!p) return;
       const link = studentLink(p.code);
       if (!link) { showToast("Renseignez d'abord l'adresse de la page étudiant.", 'info'); return; }
-      document.getElementById('qrModalTitle').innerText = `Utilisateur n°${num} · capteur ${p.sensorId || sensorForNum(num) || '?'}`;
+      document.getElementById('qrModalTitle').innerText = `${groupName(curGroup())} · Utilisateur n°${num} · capteur ${p.sensorId || sensorForNum(num) || '?'}`;
       document.getElementById('qrModalImg').innerHTML = qrSvg(link, 6);
       document.getElementById('qrModalLink').innerText = link;
       document.getElementById('qrModal').classList.remove('hidden');
@@ -3216,7 +3404,7 @@
       if (!list.length) { showToast('Aucun QR à imprimer : créez-les d\'abord.', 'info'); return; }
       const cards = list.map(p => `
         <div class="card"><div class="t">STAPS REIMS POLAR</div>
-          <div class="n">Utilisateur n°${p.num}</div><div class="s">Capteur ${escHtml(p.sensorId || sensorForNum(p.num))}</div>
+          <div class="g2">${escHtml(groupName(curGroup()))}</div><div class="n">Utilisateur n°${p.num}</div><div class="s">Capteur ${escHtml(p.sensorId || sensorForNum(p.num))}</div>
           ${qrSvg(studentLink(p.code), 4)}
           <div class="h">Scannez pour consulter vos bilans de session</div></div>`).join('');
       const w = window.open('', '_blank');
@@ -3224,7 +3412,7 @@
       w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Fiches QR</title><style>
         body{font-family:Arial,sans-serif;margin:10mm}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}
         .card{border:1px solid #999;border-radius:4mm;padding:4mm;text-align:center;break-inside:avoid}
-        .t{font-size:9pt;font-weight:bold;color:#be123c}.n{font-size:16pt;font-weight:bold;margin-top:2mm}.s{font-size:9pt;color:#555;font-family:monospace}
+        .t{font-size:9pt;font-weight:bold;color:#be123c}.g2{font-size:10pt;font-weight:bold;margin-top:1mm}.n{font-size:16pt;font-weight:bold;margin-top:2mm}.s{font-size:9pt;color:#555;font-family:monospace}
         .card svg{width:42mm;height:42mm;margin:2mm auto;display:block}.h{font-size:8pt;color:#555}
       </style></head><body><div class="g">${cards}</div><script>window.onload=()=>window.print()<\/script></body></html>`);
       w.document.close();
@@ -3350,12 +3538,15 @@
       dbStatus('Chargement des sessions…');
       try {
         const out = [], gpsList = [];
+        // profils du groupe actif (QR actuels et anciens)
+        const groupProfs = (await fbDb.collection('profiles').where('group', '==', curGroup()).get()).docs;
+        const codes = new Set(groupProfs.map(d => d.id));
         if (sel === 'all') {
           const snap = await fbDb.collectionGroup('sessions').get();
-          snap.docs.forEach(d => out.push({ ref: d.ref, ...d.data() }));
-          try { (await fbDb.collectionGroup('gps').get()).docs.forEach(d => gpsList.push({ ref: d.ref, ...d.data() })); } catch (e) { console.warn('Mesures GPS illisibles', e); }
+          snap.docs.forEach(d => { if (codes.has(d.ref.parent.parent.id)) out.push({ ref: d.ref, oldQr: !(groupProfs.find(p => p.id === d.ref.parent.parent.id).data().active), ...d.data() }); });
+          try { (await fbDb.collectionGroup('gps').get()).docs.forEach(d => { if (codes.has(d.ref.parent.parent.id)) gpsList.push({ ref: d.ref, ...d.data() }); }); } catch (e) { console.warn('Mesures GPS illisibles', e); }
         } else {
-          const profs = await fbDb.collection('profiles').where('num', '==', Number(sel)).get();   // QR actuel et anciens
+          const profs = { docs: groupProfs.filter(d => Number(d.data().num) === Number(sel)) };   // QR actuel et anciens du groupe
           for (const pd of profs.docs) {
             const snap = await pd.ref.collection('sessions').get();
             snap.docs.forEach(d => out.push({ ref: d.ref, oldQr: !pd.data().active, ...d.data() }));
@@ -3441,6 +3632,9 @@
         st.opportunity = r.opportunity || '';
         return st;
       });
+      // mémorise la liste affichée et les sessions cochées pour le bouton « ← Retour à la base »
+      dbState.backSel = (document.getElementById('dbSessionsNum') || {}).value || '';
+      dbState.backChecked = Array.from(document.querySelectorAll('#dbSessionsList input[data-si]:checked')).map(x => +x.dataset.si);
       closeDbModal();
       showImportedBilan(students, `${students.length} session(s) chargée(s) depuis la base.`);
     }
@@ -3830,6 +4024,8 @@
       const save = document.getElementById('saveBilanButton'), badge = document.getElementById('bilanFromBaseBadge');
       if (save) save.classList.toggle('hidden', fromBase);
       if (badge) { badge.classList.toggle('hidden', !fromBase); badge.classList.toggle('flex', fromBase); }
+      const back = document.getElementById('backBaseBar');
+      if (back) back.classList.toggle('hidden', !fromBase);
       // Icône : ▶ pour démarrer, ■ pour arrêter une session en cours
       const running = state.sessionPhase === 'MAIN_SESSION';
       const ic = document.getElementById('mainSessionIcon');

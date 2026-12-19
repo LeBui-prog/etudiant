@@ -40,6 +40,12 @@
     .glass { background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.08); }
     /* FC en attente de confirmation du port du capteur : « -- » clignotant */
     @keyframes hrBlink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+    /* Accès en pause : consultation seule (boutons d'ajout, de modification et de suppression masqués) */
+    .ro #gpsBtn, .ro #manualBtn, .ro #importBtn, .ro #gpsPending,
+    .ro [onclick^="saveProfil"], .ro [onclick^="saveActivity"], .ro [onclick^="deleteSession"], .ro [onclick^="deleteGps"],
+    .ro [onclick^="unlinkGps"], .ro [onclick^="addKnownDistance"], .ro [onclick^="startLiveMeasure"], .ro [onclick^="restBriefing"],
+    .ro [onclick^="startOwnSession"], .ro [onclick^="readMySensor"] { display: none !important; }
+    .ro #viewProfil input, .ro #bilan select { pointer-events: none; opacity: .6; }
     .gps-blink { animation: hrBlink 1.2s ease-in-out infinite; }
     .hr-wait { animation: hrBlink 1s ease-in-out infinite; }
     /* Menus déroulants : une seule flèche vers le bas, placée avant l'intitulé (mêmes réglages dans les 2 applis) */
@@ -215,6 +221,10 @@
     }
 
     // --- démarrage ---
+    let readOnly = false;
+    // Garde-fou des actions d'écriture quand l'accès est en pause
+    function roBlocked() { if (!readOnly) return false; studentToast('Accès en pause : consultation uniquement.'); return true; }
+
     async function start() {
       // Code dans le lien : après « # » (QR codes) ou après « ? » (adresse gardée par l'écran d'accueil iPhone)
       const fromHash = (location.hash.match(/[#&]c=([A-Za-z0-9]+)/) || [])[1] || new URLSearchParams(location.search).get('c');
@@ -243,7 +253,13 @@
         showMessage('Lecture impossible : ' + esc(e.code || e.message));
         return;
       }
-      document.getElementById('who').innerHTML = `<div class="font-bold text-slate-100">Utilisateur n°${esc(profile.num)}</div><div class="font-mono text-[10px] text-slate-400">capteur ${esc(profile.sensorId || '?')}</div>`;
+      document.getElementById('who').innerHTML = `<div class="font-bold text-slate-100">${profile.groupName ? esc(profile.groupName) + ' · ' : ''}Utilisateur n°${esc(profile.num)}</div><div class="font-mono text-[10px] text-slate-400">capteur ${esc(profile.sensorId || '?')}</div>`;
+      // Accès mis en pause par l'enseignant : consultation seule (données conservées)
+      readOnly = !!profile.paused && !teacherView;
+      if (readOnly) {
+        document.body.classList.add('ro');
+        document.getElementById('app').insertAdjacentHTML('afterbegin', `<div class="mb-3 text-xs text-amber-100 bg-amber-500/10 border border-amber-500/40 rounded-xl p-3">⏸ <b>Accès en pause</b> : vous pouvez consulter vos sessions et votre suivi, mais plus rien ajouter ni modifier. Contactez votre enseignant pour réactiver votre accès.</div>`);
+      }
       document.getElementById('app').classList.remove('hidden');
       installTeacherView = teacherView;
       installReady = true;
@@ -440,7 +456,7 @@
         const s = sessions[i];
         const r = summarize(s);
         const d = new Date(s.t0);
-        return `<button onclick="showBilan(${i})" data-i="${i}" class="sess w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 hover:border-slate-600">
+        return `<button onclick="window.__backDay = null; showBilan(${i})" data-i="${i}" class="sess w-full text-left flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900/60 hover:border-slate-600">
           <div><div class="text-xs font-semibold">${d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })} · ${hourTxt(d)}</div>
           <div class="text-[11px] mt-0.5">${s.opportunity ? `<span class="text-polar-400">${esc(sessionTypeText(s))}</span>` : TODO_BADGE}${isManual(s) ? ' ' + MANUAL_BADGE : ''}</div>
           <div class="text-[11px] text-slate-400">Durée ${fmtUnits(r.total)}${isManual(s) ? '' : ` · moy ${r.avg} bpm`}${gpsTotal(s) ? ` · <span class="text-sky-300" title="${gpsTotal(s).manual ? 'Distance saisie ou complétée à la main' : 'Distance mesurée par GPS'}">${distIcon(gpsTotal(s).manual)} ${kmTxt(gpsTotal(s).distance)}</span>` : ''}</div></div>
@@ -544,6 +560,30 @@
             </div>`;
     }
 
+    // Session ouverte depuis Mon suivi : bouton « ← Retour à Mon suivi » en haut du bilan
+    function openSessionFromSuivi(i) {
+      const day = selectedDay;
+      setView('sessions');
+      window.__backDay = day;
+      showBilan(i);
+      // défile jusqu'au bilan en laissant la place au bandeau fixe du haut, pour que le bouton retour reste visible
+      const top = document.getElementById('bilan').getBoundingClientRect().top + window.scrollY - 100;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }
+    function backToSuivi() {
+      const day = window.__backDay;
+      window.__backDay = null;
+      selectedDay = day;
+      setView('suivi');
+      const el = document.getElementById('dayDetail');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    function addBackBtn() {
+      const b = document.getElementById('bilan');
+      const old = document.getElementById('backSuiviBtn'); if (old) old.remove();
+      if (!b || !window.__backDay) return;
+      b.insertAdjacentHTML('afterbegin', `<button id="backSuiviBtn" onclick="backToSuivi()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100">← Retour à Mon suivi</button>`);
+    }
     function showBilan(i) {
       const s = sessions[i];
       if (!s) return;
@@ -593,6 +633,8 @@
     // Type d'activité : seul champ qu'un étudiant peut modifier sur une session
     // Suppression d'une session de l'utilisateur (définitive, pour lui comme pour l'enseignant)
     // Bilan d'une session sans capteur : durée, opportunité, activité ; intensité inconnue
+    const __showBilanBase = showBilan;
+    showBilan = function (i) { __showBilanBase(i); addBackBtn(); };
     function showManualBilan(i) {
       const s = sessions[i];
       const d = new Date(s.t0);
@@ -630,6 +672,7 @@
     }
 
     async function deleteSession(i) {
+      if (roBlocked()) return;
       const s = sessions[i];
       if (!s) return;
       const d = new Date(s.t0);
@@ -647,6 +690,7 @@
     }
 
     async function saveActivity(i) {
+      if (roBlocked()) return;
       const s = sessions[i];
       const st = document.getElementById('activityStatus');
       if (!s || !st) return;
@@ -915,6 +959,7 @@
     }
 
     function startOwnSession() {
+      if (roBlocked()) return;
       if (!own || own.running) return;
       own.running = true; own.t0 = Date.now(); own.hr = []; own.z = [0, 0, 0, 0, 0];
       updateLiveBadge(); renderLiveView();
@@ -1125,6 +1170,7 @@
             <div class="text-slate-400 mt-1">La valeur la plus basse est retenue (moyenne sur 5 secondes, pour écarter une erreur ponctuelle du capteur).</div>`;
     // Consignes affichées juste avant de lancer la mesure de la FC min au réveil
     function restBriefing(source) {
+      if (roBlocked()) return;
       if (liveHr) return;
       document.getElementById('liveModal').classList.remove('hidden');
       document.getElementById('liveBody').innerHTML = `
@@ -1253,6 +1299,7 @@
 
     // Seuls l'âge, la FC min et la FC max mesurée peuvent être modifiés par l'utilisateur
     async function saveProfil(change) {
+      if (roBlocked()) return;
       const next = {
         age: profile.age || 21,
         fcRest: profile.fcRest > 0 ? profile.fcRest : 0,
@@ -1303,6 +1350,7 @@
     }
 
     async function startLiveMeasure(kind, source) {
+      if (roBlocked()) return;
       if (liveHr) return;
       const panel = document.getElementById('liveModal');
       liveHr = { kind, source: source || 'own', samples: [], seconds: 0, current: null, best: null };
@@ -1516,6 +1564,7 @@
     }
 
     function setView(v) {
+      if (v !== 'sessions') { window.__backDay = null; const bb = document.getElementById('backSuiviBtn'); if (bb) bb.remove(); }
       currentView = v;
       document.getElementById('viewSessions').classList.toggle('hidden', v !== 'sessions');
       document.getElementById('viewSuivi').classList.toggle('hidden', v !== 'suivi');
@@ -1743,25 +1792,26 @@
           <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${minTxt(sec)}</div></div>`;
       const links = x.sessions.map(i => {
         const t = new Date(sessions[i].t0);
-        return `<button onclick="setView('sessions'); showBilan(${i}); document.getElementById('bilan').scrollIntoView({behavior:'smooth'})"
+        return `<button onclick="openSessionFromSuivi(${i})"
           class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-[11px]">Session à ${hourTxt(t)}${sessionTypeText(sessions[i]) ? ' (' + esc(sessionTypeText(sessions[i])) + ')' : ''}${isManual(sessions[i]) ? ' · sans capteur' : ''}${gpsTotal(sessions[i]) ? ' · ' + distIcon(gpsTotal(sessions[i]).manual) + ' ' + kmTxt(gpsTotal(sessions[i]).distance) : ''}</button>`;
       }).join(' ');
       el.innerHTML = `
         <div class="mt-2 p-3 rounded-xl border border-slate-800 bg-slate-900/60 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="font-semibold text-sm capitalize">${title}</div>
-            <div class="text-[11px] font-semibold inline-flex items-center gap-1.5" style="color:${st.accent}">${medalSvg(x.status, 22)}<span>${st.name}</span></div>
-          </div>
-          <div class="grid grid-cols-2 ${['md:grid-cols-5', 'md:grid-cols-6', 'md:grid-cols-7'][(x.unknown ? 1 : 0) + (x.distance ? 1 : 0)]} gap-2">
-            ${cell("Durée totale d'AP", x.totalAp, '#e2e8f0')}
-            ${cell('Intensité faible', x.light, ZONES[1].color)}
-            ${cell('Intensité modérée', x.moderate, ZONES[2].color)}
-            ${cell('Forte et très forte intensité', x.vigorous, ZONES[3].color)}
-            ${x.unknown ? cell('Intensité ? (sans capteur)', x.unknown, '#94a3b8') : ''}
-            ${x.distance ? `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
-              <div class="text-[10px] text-sky-300">📍 Distance</div><div class="font-mono font-bold text-sm">${kmTxt(x.distance)}</div></div>` : ''}
+          <div class="font-semibold text-sm capitalize">${title}</div>
+          <div class="grid gap-2 items-stretch" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr)">
+            <button type="button" onclick="medalInfo('${x.status}')" title="${esc(st.label)}"
+              class="bg-slate-950/60 border rounded-lg p-1.5 flex items-center justify-center gap-1.5 min-w-0" style="border-color:${st.accent}55">
+              ${medalSvg(x.status, 24)}<span class="text-[11px] font-semibold leading-tight text-left" style="color:${st.accent}">${st.name}</span>
+            </button>
             <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
               <div class="text-[10px] text-slate-400">Sessions</div><div class="font-mono font-bold text-sm">${x.sessions.length}</div></div>
+            <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
+              <div class="text-[10px] text-sky-300">📍 Distance</div><div class="font-mono font-bold text-sm">${x.distance ? kmTxt(x.distance) : '--'}</div></div>
+          </div>
+          <div id="medalInfo" class="hidden text-[11px] text-slate-300 px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700"></div>
+          <div class="grid grid-cols-2 gap-2">
+            ${cell("Durée totale d'AP", x.totalAp, '#e2e8f0')}
+            ${cell('dont APMV', x.apmv, ZONES[2].color)}
           </div>
           <div class="space-y-2">
             <div>
@@ -1967,6 +2017,7 @@
     }
 
     function openManual() {
+      if (roBlocked()) return;
       window.__manGpsId = null;
       const now = new Date();
       const p2 = n => String(n).padStart(2, '0');
@@ -2015,6 +2066,7 @@
     }
 
     async function saveManual() {
+      if (roBlocked()) return;
       const err = m => { document.getElementById('manErr').textContent = m; };
       const v = readOpp('man');
       if (!v.complete) return err("Choisissez l'opportunité puis l'activité.");
@@ -2135,6 +2187,7 @@
       gpsMeasures.unshift({ id, ...m });
     }
     async function addKnownDistance(i) {
+      if (roBlocked()) return;
       const s = sessions[i];
       if (!s) return;
       const v = prompt("Distance parcourue pendant cette session (en km, par exemple 3,5) :");
@@ -2172,15 +2225,18 @@
       box.classList.remove('hidden');
     }
     async function linkGps(id, sid) {
+      if (roBlocked()) return;
       try { await gpsRef().doc(id).update({ sessionId: sid }); const m = gpsMeasures.find(x => x.id === id); if (m) m.sessionId = sid; window.__openSessionId = sid; renderSessionList(); studentToast('✓ Distance rattachée à la session.'); }
       catch (e) { alert('Rattachement impossible : ' + (e.code || e.message)); }
     }
     async function unlinkGps(id) {
+      if (roBlocked()) return;
       if (!confirm('Détacher cette distance de la session ? Elle restera dans « Mesures GPS à rattacher ».')) return;
       try { await gpsRef().doc(id).update({ sessionId: '__none__' }); const m = gpsMeasures.find(x => x.id === id); if (m) m.sessionId = '__none__'; renderSessionList(); }
       catch (e) { alert('Opération impossible : ' + (e.code || e.message)); }
     }
     async function deleteGps(id) {
+      if (roBlocked()) return;
       if (!confirm('Supprimer définitivement cette distance ?')) return;
       try { await gpsRef().doc(id).delete(); gpsMeasures = gpsMeasures.filter(x => x.id !== id); renderSessionList(); }
       catch (e) { alert('Suppression impossible : ' + (e.code || e.message)); }
@@ -2234,6 +2290,7 @@
     }
     function gpsIosTipDone() { try { localStorage.setItem(GPS_IOS_TIP_KEY, '1'); } catch (e) {} renderGpsLive(); }
     function openGps() {
+      if (roBlocked()) return;
       if (!gps) gps = { state: 'idle' };
       document.getElementById('gpsModal').classList.remove('hidden');
       renderGpsLive();
@@ -2244,6 +2301,7 @@
       gps = null;
     }
     function gpsStart() {
+      if (roBlocked()) return;
       if (!('geolocation' in navigator)) { gps.error = "Ce navigateur ne donne pas accès au GPS."; renderGpsLive(); return; }
       const now = Date.now();
       Object.assign(gps, { state: 'run', t0: gps.t0 || now, distance: gps.distance || 0, movingSec: gps.movingSec || 0, gapSec: gps.gapSec || 0,
@@ -2378,6 +2436,7 @@
     }
 
     function openImport() {
+      if (roBlocked()) return;
       document.getElementById('importModal').classList.remove('hidden');
       const ok = !!navigator.bluetooth;
       document.getElementById('readBtn').classList.toggle('hidden', !ok);
