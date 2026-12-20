@@ -98,16 +98,18 @@
 
       <div id="viewSessions" class="space-y-4">
       <div class="glass rounded-2xl p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <h2 class="font-bold text-sm whitespace-nowrap">Mes sessions</h2>
-            <button onclick="loadSessions()" title="Actualiser la liste" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 rounded-lg text-xs">↻ Actualiser</button>
-          </div>
-          <div class="flex flex-wrap gap-1.5 sm:gap-2 w-full sm:w-auto sm:justify-end">
+        <h2 class="font-bold text-sm">Ajouter une Session</h2>
+          <div class="flex flex-wrap gap-1.5 sm:gap-2 w-full">
             <button id="gpsBtn" onclick="openGps()" class="hidden px-2 sm:px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-sky-500/50 text-sky-200 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap" title="Mesurer la distance parcourue avec le GPS du téléphone. Réservé aux activités physiques en extérieur (pas en salle). Pendant la mesure, gardez l'appli ouverte et l'écran allumé.">📍 GPS</button>
             <button id="manualBtn" onclick="openManual()" class="flex-1 sm:flex-none px-2 sm:px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap" title="Session déclarée (opportunité, activité, horaires), sans mesure de la fréquence cardiaque : l'intensité reste inconnue">+ sans capteur</button>
             <button id="importBtn" onclick="openImport()" class="flex-1 sm:flex-none px-2 sm:px-3 py-2 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap">+ avec capteur</button>
           </div>
+      </div>
+
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <div class="flex items-center gap-2">
+          <h2 class="font-bold text-sm whitespace-nowrap">Consulter mes Sessions</h2>
+            <button onclick="loadSessions()" title="Actualiser la liste" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 rounded-lg text-xs">↻ Actualiser</button>
         </div>
         <div id="sessionFilters" class="hidden flex flex-wrap items-center gap-2 text-xs"></div>
         <div id="sessions" class="space-y-2 max-h-72 overflow-y-auto pr-1" style="scrollbar-gutter: stable"></div>
@@ -1735,7 +1737,7 @@
       if (!profile || !profile.groupPub) return;
       try { const d = await db.collection('stats').doc(profile.groupPub).get(); if (d.exists) { collStats.groupe = { pub: profile.groupPub, data: d.data(), at: Date.now() }; applyCollSettings(d.data().settings); } } catch (e) {}
     }
-    const collPer = { groupe: 'day', team: 'day' };
+    const collPer = { groupe: 'day', team: 'week' };   // Team : semaine en cours à l'ouverture
     async function renderCollective(kind, force) {
       const el = document.getElementById(kind);
       if (!el || !profile) return;
