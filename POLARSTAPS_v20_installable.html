@@ -3284,6 +3284,7 @@
     // Onglet Live : toujours le suivi en direct. Un bilan importé (Sessions, capteur, CSV) est refermé ;
     // les capteurs connectés sont retrouvés. Un bilan non sauvegardé demande confirmation.
     function goLive() {
+      if (tileModeActive) { toggleTilesMode(); return; }   // mode vignettes : l'onglet Live ramène au mode classique
       if (isImportMode()) {
         const fromBase = state.students.length > 0 && state.students.every(s => s.importSource === 'base');
         const saved = fromBase || (state.savedBilanKey && state.savedBilanKey === bilanKey());
@@ -3500,7 +3501,10 @@
     }
     const stSum = rows => rows.reduce((a, x) => { Object.keys(a).forEach(k => { a[k] += x[k] || 0; }); return a; }, { sessions: 0, days: 0, ap: 0, apmv: 0, dist: 0 });
     const stRank = (a, b) => (b.days - a.days) || (b.apmv - a.apmv) || (b.ap - a.ap);   // jours actifs, puis APMV, puis AP
-    const stRow = (u, per) => ({ num: u.num, pseudo: u.pubPseudo || '', days: u[per].days, ap: u[per].ap, apmv: u[per].apmv });
+    // Ligne d'un membre pour l'appli utilisateur : les trois périodes (jour, semaine, depuis le début)
+    const stPick = x => ({ sessions: x.sessions, days: x.days, ap: x.ap, apmv: x.apmv, dist: x.dist });
+    const stRow3 = u => ({ num: u.num, pseudo: u.pubPseudo || '', day: stPick(u.day), week: stPick(u.week), all: stPick(u.all) });
+    const stRow = (u, per) => ({ num: u.num, pseudo: u.pubPseudo || '', days: u[per].days, ap: u[per].ap, apmv: u[per].apmv, dist: u[per].dist });
     function newPubId() { return 'p' + newSecretCode(); }
     // Paramètres de l'espace utilisateur, propres à chaque groupe (par défaut : tout affiché)
     const SETTINGS_DEFAULT = { groupTab: true, teamTab: true, pseudos: true };
@@ -3537,13 +3541,13 @@
         if (isCur) teamsList = teamsG;
         await statsLoad(profs, full);
         const settings = groupSettings(g);
-        const weekStart = stWeekStart(Date.now()), wk = stDayKey(weekStart);
+        const weekStart = stWeekStart(Date.now()), wk = stDayKey(weekStart), today = stDayKey(new Date());
         const users = profs.map(pd => {
           const p = pd.data(), c = statsCache[pd.id];
           const days = stUserDays(p, Object.values(c.sessions), Object.values(c.gps));
           return { code: pd.id, ref: pd.ref, prof: p, num: Number(p.num), pseudo: (p.pseudo || '').slice(0, 20),
             pubPseudo: settings.pseudos ? (p.pseudo || '').slice(0, 20) : '',   // pseudos masqués : non publiés
-            all: stTotals(days, p.age || 21, ''), week: stTotals(days, p.age || 21, wk) };
+            all: stTotals(days, p.age || 21, ''), week: stTotals(days, p.age || 21, wk), day: stTotals(days, p.age || 21, today) };
         }).sort((a, b) => a.num - b.num);
         const teamOf = num => teamsG.find(t => (t.members || []).includes(num));
         // profils : identifiants des résumés à lire (groupe, team)
@@ -3558,17 +3562,21 @@
         // résumés publiés
         const base = { updatedAt: Date.now(), weekStart: weekStart.getTime(), settings };
         const groupDoc = { ...base, kind: 'group', name: g.name || '', members: users.length,
-          all: stSum(users.map(u => u.all)), week: stSum(users.map(u => u.week)),
+          all: stSum(users.map(u => u.all)), week: stSum(users.map(u => u.week)), day: stSum(users.map(u => u.day)), dayKey: today,
           topAll: users.slice().sort((a, b) => stRank(a.all, b.all)).slice(0, TOP_N).map(u => stRow(u, 'all')),
-          topWeek: users.slice().sort((a, b) => stRank(a.week, b.week)).slice(0, TOP_N).map(u => stRow(u, 'week')) };
+          topWeek: users.slice().sort((a, b) => stRank(a.week, b.week)).slice(0, TOP_N).map(u => stRow(u, 'week')),
+          topDay: users.slice().sort((a, b) => stRank(a.day, b.day)).slice(0, TOP_N).map(u => stRow(u, 'day')),
+          members3: users.slice().sort((a, b) => stRank(a.all, b.all)).slice(0, TOP_N).map(stRow3) };   // TOP 5 (depuis le début)
         await fbDb.collection('stats').doc(g.pubId).set(groupDoc);
         const teamDocs = {};
         for (const t of teamsG) {
           const mem = users.filter(u => (t.members || []).includes(u.num));
           const d = { ...base, kind: 'team', name: t.name || '', members: mem.length,
-            all: stSum(mem.map(u => u.all)), week: stSum(mem.map(u => u.week)),
+            all: stSum(mem.map(u => u.all)), week: stSum(mem.map(u => u.week)), day: stSum(mem.map(u => u.day)), dayKey: today,
             topAll: mem.slice().sort((a, b) => stRank(a.all, b.all)).map(u => stRow(u, 'all')),
-            topWeek: mem.slice().sort((a, b) => stRank(a.week, b.week)).map(u => stRow(u, 'week')) };
+            topWeek: mem.slice().sort((a, b) => stRank(a.week, b.week)).map(u => stRow(u, 'week')),
+            topDay: mem.slice().sort((a, b) => stRank(a.day, b.day)).map(u => stRow(u, 'day')),
+            members3: mem.slice().sort((a, b) => stRank(a.all, b.all)).map(stRow3) };
           teamDocs[t.id] = d;
           await fbDb.collection('stats').doc(t.pubId).set(d);
         }
@@ -3703,6 +3711,24 @@
       renderTeamsModal();
       showToast('Cumuls actualisés et publiés.', 'success');
     }
+    const ST_PERIODS = [['day', "Aujourd'hui"], ['week', 'Semaine en cours'], ['all', 'Depuis le début']];
+    function stPeriodsHtml(d) {
+      const rows = [['Sessions', x => x.sessions, '#94a3b8'], ['Jours actifs', x => x.days, '#facc15'], ["Durée d'AP", x => stFmt(x.ap), '#e2e8f0'],
+        ['dont APMV', x => stFmt(x.apmv), '#10b981'], ['📍 Distance', x => stKm(x.dist), '#7dd3fc']];
+      return `<div class="overflow-x-auto rounded-lg border border-slate-800"><table class="w-full text-xs">
+          <thead class="bg-slate-950/60 text-[10px] uppercase text-slate-400"><tr><th class="p-1.5 text-left"></th>${ST_PERIODS.map(([, l]) => `<th class="p-1.5 text-center">${l}</th>`).join('')}</tr></thead>
+          <tbody>${rows.map(([l, f, col]) => `<tr class="border-t border-slate-800"><td class="p-1.5" style="color:${col}">${l}</td>${ST_PERIODS.map(([k]) => `<td class="p-1.5 text-center font-mono font-bold text-slate-100">${d && d[k] ? f(d[k]) : '--'}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div>`;
+    }
+    function stMembersHtml(users) {
+      if (!users.length) return '<span class="text-[11px] text-slate-500 italic">Aucun membre : cliquez sur « Membres ».</span>';
+      const cellTxt = x => `${x.sessions} sess. · ${x.days} j · ${stFmt(x.apmv)} · ${stKm(x.dist)}`;
+      return `<div class="overflow-x-auto rounded-lg border border-slate-800"><table class="w-full text-[11px]">
+          <thead class="bg-slate-950/60 text-[10px] uppercase text-slate-400"><tr><th class="p-1.5 text-left">Membre</th>${ST_PERIODS.map(([, l]) => `<th class="p-1.5 text-center">${l}</th>`).join('')}</tr></thead>
+          <tbody>${users.map(u => `<tr class="border-t border-slate-800"><td class="p-1.5 text-slate-200">n°${u.num}${u.pseudo ? ' · <span class="text-sky-300">' + escHtml(u.pseudo) + '</span>' : ''}</td>${ST_PERIODS.map(([k]) => `<td class="p-1.5 text-center font-mono text-slate-300">${cellTxt(u[k])}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table></div>
+        <p class="text-[10px] text-slate-500 mt-1">Par membre : sessions · jours actifs · durée d'APMV · distance.</p>`;
+    }
     function stTotalsHtml(t) {
       const c = (l, v, col) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg px-2 py-1.5 text-center"><div class="text-[10px]" style="color:${col}">${l}</div><div class="font-mono font-bold text-sm">${v}</div></div>`;
       return `<div class="grid gap-1.5" style="grid-template-columns:repeat(5,minmax(0,1fr))">${c('Sessions', t.sessions, '#94a3b8')}${c('Jours actifs', t.days, '#facc15')}${c("Durée d'AP", stFmt(t.ap), '#e2e8f0')}${c('dont APMV', stFmt(t.apmv), '#10b981')}${c('📍 Distance', stKm(t.dist), '#7dd3fc')}</div>`;
@@ -3711,13 +3737,11 @@
       const body = document.getElementById('teamsBody');
       const S = statsLast;
       if (!S || S.gid !== curGroup()) { body.innerHTML = '<p class="text-xs text-rose-300">Cumuls indisponibles. Vérifiez la connexion et les règles Firestore, puis « Actualiser ».</p><button onclick="refreshTeams()" class="px-3 py-1.5 bg-slate-800 rounded-lg text-xs">Actualiser</button>'; return; }
-      const per = teamsPer;
-      const seg = (k, l) => `<button onclick="teamsPer='${k}';renderTeamsModal()" class="px-3 py-1 rounded-lg text-[11px] font-semibold ${per === k ? 'bg-sky-600 text-white' : 'text-slate-300'}">${l}</button>`;
       const wk = new Date(S.groupDoc.weekStart);
       const label = u => `n°${u.num}${u.pseudo ? ' · ' + escHtml(u.pseudo) : ''}`;
       const teamCards = teamsList.map(t => {
         const d = S.teamDocs[t.id];
-        const mem = (d ? d['top' + (per === 'all' ? 'All' : 'Week')] : []);
+        const mem = S.users.filter(u => (t.members || []).includes(u.num)).sort((a, b) => stRank(a.all, b.all));
         const editing = teamsEdit === t.id;
         const editor = editing ? `<div class="p-2 rounded-lg border border-sky-500/40 bg-sky-500/5 space-y-2">
             <div class="text-[11px] text-sky-200">Cochez les membres de « ${escHtml(t.name)} ». Un utilisateur d'une autre Team y sera retiré.</div>
@@ -3738,21 +3762,21 @@
               </div>
             </div>
             ${editor}
-            ${d ? stTotalsHtml(d[per]) : ''}
-            <div class="flex flex-wrap gap-1">${mem.map(m => `<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">${label(m)} · ${m.days} j · ${stFmt(m.apmv)} APMV</span>`).join('') || '<span class="text-[11px] text-slate-500 italic">Aucun membre : cliquez sur « Membres ».</span>'}</div>
+            ${stPeriodsHtml(d)}
+            ${stMembersHtml(mem)}
           </div>`;
       }).join('');
-      const top = S.groupDoc[per === 'all' ? 'topAll' : 'topWeek'];
+      const top = S.groupDoc.topAll;
       body.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex gap-1 p-1 rounded-xl bg-slate-950/60 border border-slate-800">${seg('all', 'Depuis le début')}${seg('week', 'Semaine du ' + wk.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }))}</div>
+          <div class="text-[11px] text-slate-400">Semaine en cours : depuis le lundi ${wk.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</div>
           <div class="flex items-center gap-2"><span class="text-[10px] text-slate-500">Publié à ${new Date(S.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
             <button onclick="refreshTeams()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-semibold">Actualiser</button></div>
         </div>
         <div class="p-3 rounded-xl border border-sky-500/40 bg-slate-900/60 space-y-2">
           <div class="font-semibold text-sm">👥 Groupe ${escHtml(groupName(curGroup()))} <span class="text-[11px] text-slate-400 font-normal">· ${S.users.length} membre(s)</span></div>
-          ${stTotalsHtml(S.groupDoc[per])}
-          <div class="text-[10px] text-slate-400">TOP ${TOP_N} vu par les utilisateurs : ${top.map((m, i) => `${i + 1}. ${label(m)} (${m.days} j)`).join(' · ') || '—'}</div>
+          ${stPeriodsHtml(S.groupDoc)}
+          <div class="text-[10px] text-slate-400">TOP ${TOP_N} (depuis le début) vu par les utilisateurs : ${top.map((m, i) => `${i + 1}. ${label(m)} (${m.days} j)`).join(' · ') || '—'}</div>
         </div>
         <div class="flex items-center justify-between"><div class="font-semibold text-sm text-slate-200">Teams du groupe</div>
           <button onclick="newTeam()" class="px-3 py-1.5 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold">+ Nouvelle Team</button></div>
@@ -4360,8 +4384,7 @@
     function layoutTiles() {
       const overlay = document.getElementById('tilesOverlay');
       const grid = document.getElementById('tilesGrid');
-      const header = document.querySelector('header');
-      overlay.style.top = (header ? header.offsetHeight : 0) + 'px';
+      placeTilesOverlay();   // sous la rangée de boutons du Live
 
       const n = state.students.length;
       if (!n) return;
@@ -4716,12 +4739,22 @@
       document.body.style.overflow = tileModeActive ? 'hidden' : '';
       if (tileModeActive) {
         tileSignature = '';
-        document.getElementById('tilesOverlay').style.top = (document.querySelector('header').offsetHeight) + 'px';
+        window.scrollTo(0, 0);
+        placeTilesOverlay();
         updateTiles();
       }
     }
 
-    window.addEventListener('resize', () => { if (tileModeActive) layoutTiles(); });
+    // Vignettes affichées sous la rangée de boutons du Live (🔴 Live, ⊞, FC REPOS, FC MAX, ↺ restent accessibles)
+    function placeTilesOverlay() {
+      const row = document.getElementById('mainSessionActionButton');
+      const header = document.querySelector('header');
+      const top = row && row.offsetParent ? Math.round(row.parentElement.getBoundingClientRect().bottom + 8) : header.offsetHeight;
+      document.getElementById('tilesOverlay').style.top = Math.max(header.offsetHeight, top) + 'px';
+    }
+    window.addEventListener('resize', () => { if (tileModeActive) { placeTilesOverlay(); layoutTiles(); } });
+    // Échap : retour au mode classique
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && tileModeActive) toggleTilesMode(); });
 
     function refreshHeaderButtons() {
       const imp = state.students.find(s => s.imported);
