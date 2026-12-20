@@ -102,17 +102,13 @@
     </div>
 
     <div class="flex items-center space-x-2">
-      <nav class="flex items-center gap-1 pr-2 mr-1 border-r border-slate-700" aria-label="Pages">
+      <nav class="flex items-center gap-1" aria-label="Pages">
         <button id="liveTabButton" onclick="goLive()" title="Suivi en direct des capteurs connectés" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="activity" class="w-4 h-4"></i><span>Live</span></button>
         <button id="sessionsButton" onclick="openSessionsModal()" title="Sessions enregistrées : consultation, filtre par utilisateur, bilans et import depuis un capteur" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="list" class="w-4 h-4"></i><span>Sessions</span></button>
         <button id="dbButton" onclick="openDbModal()" title="Groupe : groupes, utilisateurs et QR codes" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="database" class="w-4 h-4"></i><span>Groupe</span></button>
         <button id="teamsButton" onclick="openTeamsModal()" title="Teams et cumuls du groupe (émulation collective)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="users" class="w-4 h-4"></i><span>Teams</span></button>
         <button id="settingsButton" onclick="openSettingsModal(curGroup())" title="Paramètres : connexion à la base, page utilisateur, table d'association, espace utilisateur" class="relative hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="settings" class="w-4 h-4"></i><span>Paramètres</span><span id="dbStatusDot" class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-slate-900" style="background:#64748b"></span></button>
       </nav>
-      <button id="tilesToggleButton" onclick="toggleTilesMode()" title="Basculer entre le mode classique (graphique) et l'affichage en vignettes de tous les capteurs" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
-        <i data-lucide="layout-grid" class="w-4 h-4"></i>
-        <span id="tilesToggleText">Vignettes</span>
-      </button>
 
 
 
@@ -182,6 +178,10 @@
       <button id="maxTestButton" onclick="toggleMaxTest()" title="FC max de tous les utilisateurs connectés : valeur la plus haute (moyenne sur 5 s) pendant un effort maximal" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <i data-lucide="trending-up" class="w-4 h-4"></i>
         <span id="maxTestButtonText">FC MAX</span>
+      </button>
+      <button id="tilesToggleButton" onclick="toggleTilesMode()" title="Basculer entre le mode classique (graphique) et l'affichage en vignettes de tous les capteurs" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+        <span id="tilesToggleText">Vignettes</span>
       </button>
       <button id="resetButton" onclick="resetEntireSession()" title="Réinitialiser : efface les courbes, le chrono et le bilan affichés (par exemple une session lancée par erreur), sans rien enregistrer. Capteurs et profils conservés." class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
