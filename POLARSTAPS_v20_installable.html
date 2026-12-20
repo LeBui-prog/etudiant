@@ -102,50 +102,24 @@
     </div>
 
     <div class="flex items-center space-x-2">
-      <div id="preSessionTimerDisplay" class="hidden items-center space-x-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-mono">
-        <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-        <span id="preSessionTimerText" class="font-bold text-slate-200">00:00</span>
-        <span id="preSessionHint" class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">FC repos</span>
-      </div>
-
-      <div id="sessionTimerDisplay" class="hidden items-center space-x-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-mono">
-        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-        <span id="timerText" class="font-bold text-slate-200">00:00</span>
-        <span id="sessionPhaseBadge" class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Session</span>
-      </div>
-
-      <button id="preSessionButton" onclick="togglePreSession()" title="FC de repos de tous les utilisateurs connectés (protocole ESH) : assis, jambes non croisées, 5 min de repos puis 2 mesures de 30 s (≈ 6 min)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
-        <i data-lucide="timer" class="w-4 h-4"></i>
-        <span id="preSessionButtonText">FC REPOS</span>
-      </button>
-
       <button id="tilesToggleButton" onclick="toggleTilesMode()" title="Basculer entre le mode classique (graphique) et l'affichage en vignettes de tous les capteurs" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <i data-lucide="layout-grid" class="w-4 h-4"></i>
         <span id="tilesToggleText">Vignettes</span>
       </button>
 
-      <button id="mainSessionActionButton" onclick="handleMainSessionAction()" title="Démarrer une session" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
-        <span id="mainSessionIcon" class="inline-flex"><i data-lucide="play" class="w-4 h-4"></i></span>
-        <span id="mainSessionActionText">Session</span>
-      </button>
 
-      <button id="settingsButton" onclick="openSettingsModal()" title="Paramètres de l'espace utilisateur (groupe actif)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+      <button id="settingsButton" onclick="openSettingsModal(curGroup())" title="Paramètres : connexion à la base, page utilisateur, table d'association, espace utilisateur" class="relative hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <i data-lucide="settings" class="w-4 h-4"></i>
         <span>Paramètres</span>
+        <span id="dbStatusDot" class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-slate-900" style="background:#64748b"></span>
       </button>
       <button id="teamsButton" onclick="openTeamsModal()" title="Teams et cumuls du groupe (émulation collective)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <i data-lucide="users" class="w-4 h-4"></i>
         <span>Teams</span>
       </button>
-      <button id="dbButton" onclick="openDbModal()" title="Base de données : sauvegarde des sessions et QR codes étudiants" class="relative hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+      <button id="dbButton" onclick="openDbModal()" title="Base de données : groupes, utilisateurs et QR codes" class="relative hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <i data-lucide="database" class="w-4 h-4"></i>
         <span>Base</span>
-        <span id="dbStatusDot" class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-slate-900" style="background:#64748b"></span>
-      </button>
-
-      <button id="sensorImportButton" onclick="openSensorImportModal()" title="Importer une séance enregistrée dans un capteur (fréquence cardiaque) et générer le bilan" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
-        <i data-lucide="bluetooth" class="w-4 h-4"></i>
-        <span class="hidden xl:inline">Importer capteur</span>
       </button>
 
       <button id="csvImportButton" onclick="document.getElementById('importCsvInput').click()" title="Importer des séances (CSV Polar Flow ou CSV de l&#39;outil Mac) et générer le bilan" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
@@ -201,10 +175,42 @@
 
   <main class="flex-1 p-3 md:p-6 max-w-7xl mx-auto w-full space-y-6">
     <div id="backBaseBar" class="hidden">
-      <button onclick="backToBase()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100">← Retour à la base</button>
+      <button onclick="backToBase()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100">← Retour aux sessions</button>
     </div>
     <div id="liveMonitorSection" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div class="lg:col-span-4 space-y-4">
+        <!-- Mesures de groupe et session (au-dessus des utilisateurs connectés) -->
+        <div class="flex flex-wrap items-center justify-center gap-2">
+      <button id="preSessionButton" onclick="togglePreSession()" title="FC de repos de tous les utilisateurs connectés (protocole ESH) : assis, jambes non croisées, 5 min de repos puis 2 mesures de 30 s (≈ 6 min)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="timer" class="w-4 h-4"></i>
+        <span id="preSessionButtonText">FC REPOS</span>
+      </button>
+
+      <button id="maxTestButton" onclick="toggleMaxTest()" title="FC max de tous les utilisateurs connectés : valeur la plus haute (moyenne sur 5 s) pendant un effort maximal" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="trending-up" class="w-4 h-4"></i>
+        <span id="maxTestButtonText">FC MAX</span>
+      </button>
+
+      <button id="mainSessionActionButton" onclick="handleMainSessionAction()" title="Démarrer le Live (session enregistrée)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <span id="mainSessionIcon" class="inline-flex">🔴</span>
+        <span id="mainSessionActionText">Live</span>
+      </button>
+      <button id="sessionsButton" onclick="openSessionsModal()" title="Sessions enregistrées : consultation, filtre par utilisateur, bilans et import depuis un capteur" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="list" class="w-4 h-4"></i>
+        <span>Sessions</span>
+      </button>
+      <div id="preSessionTimerDisplay" class="hidden items-center space-x-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-mono">
+        <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+        <span id="preSessionTimerText" class="font-bold text-slate-200">00:00</span>
+        <span id="preSessionHint" class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">FC repos</span>
+      </div>
+
+      <div id="sessionTimerDisplay" class="hidden items-center space-x-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-mono">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span id="timerText" class="font-bold text-slate-200">00:00</span>
+        <span id="sessionPhaseBadge" class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Session</span>
+      </div>
+        </div>
         <div class="flex flex-wrap items-center justify-center gap-2">
           <h3 class="font-bold text-sm text-slate-200 flex items-center space-x-2 whitespace-nowrap">
             <i data-lucide="users" class="w-4 h-4 text-polar-500"></i>
@@ -213,11 +219,6 @@
           </h3>
 
           <div class="flex items-center space-x-1.5 whitespace-nowrap">
-            <button onclick="openConnectModal('mapping')" title="Table de mappage (capteurs ↔ utilisateurs)" class="text-xs bg-polar-600 hover:bg-polar-500 text-white px-2.5 py-1 rounded-lg flex items-center space-x-1 transition">
-              <i data-lucide="table" class="w-3.5 h-3.5"></i>
-              <span>Mappage</span>
-            </button>
-
             <button onclick="connectPolarSensor()" title="Appairer un nouveau capteur" class="text-xs bg-polar-600 hover:bg-polar-500 text-white px-2.5 py-1 rounded-lg flex items-center space-x-1 transition">
               <i data-lucide="plus" class="w-3.5 h-3.5"></i>
               <span>Appairer</span>
@@ -351,7 +352,7 @@
     </div>
   </main>
 
-  <div id="connectModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+  <div id="connectModal" class="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="glass-panel p-6 rounded-2xl max-w-lg w-full space-y-4 border border-slate-700 shadow-2xl">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
@@ -477,11 +478,24 @@
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
           <i data-lucide="database" class="w-5 h-5 text-polar-500"></i>
-          <span>Base de données · sessions et QR codes</span>
+          <span>Base de données · groupes, utilisateurs et QR codes</span>
         </h3>
         <button onclick="closeDbModal(true)" title="Fermer et revenir à l'espace enseignant" class="text-slate-400 hover:text-slate-200"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <div id="dbModalBody" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <div id="sessionsModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="glass-panel p-5 rounded-2xl max-w-3xl w-full space-y-3 border border-slate-700 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
+          <i data-lucide="list" class="w-5 h-5 text-polar-500"></i>
+          <span id="sessionsTitle">Sessions</span>
+        </h3>
+        <button onclick="closeSessionsModal(true)" title="Fermer et revenir à l'espace enseignant" class="text-slate-400 hover:text-slate-200"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="sessionsBody" class="space-y-3"></div>
     </div>
   </div>
 
@@ -1733,6 +1747,7 @@
     function startPreSession() {
       if (isImportMode()) return;
       if (state.sessionPhase === 'MAIN_SESSION') { showToast('Impossible de mesurer la FC de repos pendant une session.', 'error'); return; }
+      if (state.maxTest && state.maxTest.active) { showToast("Terminez d'abord la mesure de FC max.", 'error'); return; }
       const list = state.students.filter(st => !st.imported);
       if (!list.length) { showToast("Connectez d'abord au moins un capteur.", 'info'); return; }
       state.preSession.active = true;
@@ -1826,6 +1841,95 @@
       }
       if (t >= R + 3 * D) { endPreSession(); return; }
       updatePreSessionUi();
+    }, 1000);
+
+    // ===== FC max de groupe : valeur la plus haute (moyenne glissante sur 5 s) pendant un effort maximal =====
+    // L'enseignant lance la mesure (bouton FC MAX), fait réaliser un effort maximal (test progressif jusqu'à épuisement),
+    // puis arrête la mesure : il valide ensuite, utilisateur par utilisateur, la FC max à enregistrer dans le profil.
+    const MAX_WIN_SEC = 5;
+    state.maxTest = { active: false, seconds: 0 };
+    function updateMaxTestUi() {
+      const a = state.maxTest.active;
+      const t = document.getElementById('maxTestButtonText');
+      if (t) t.innerText = a ? `FC MAX ${formatDuration(state.maxTest.seconds)}` : 'FC MAX';
+      const b = document.getElementById('maxTestButton');
+      if (b) { b.classList.toggle('hb-on', a); b.title = a ? 'Mesure de FC max en cours (cliquer pour la terminer)' : 'FC max de tous les utilisateurs connectés : valeur la plus haute (moyenne sur 5 s) pendant un effort maximal'; }
+    }
+    function toggleMaxTest() {
+      if (!state.maxTest.active) { startMaxTest(); return; }
+      if (confirm("Terminer la mesure de FC max ? Vous pourrez ensuite valider la valeur de chaque utilisateur.")) endMaxTest();
+    }
+    function startMaxTest() {
+      if (isImportMode()) return;
+      if (state.sessionPhase === 'MAIN_SESSION') { showToast('Impossible de mesurer la FC max pendant une session.', 'error'); return; }
+      if (state.preSession.active) { showToast("Terminez d'abord le protocole de FC de repos.", 'error'); return; }
+      const list = state.students.filter(st => !st.imported);
+      if (!list.length) { showToast("Connectez d'abord au moins un capteur.", 'info'); return; }
+      state.maxTest = { active: true, seconds: 0 };
+      list.forEach(st => { st.maxT = { buf: [], peak: 0, inst: 0 }; });
+      updateMaxTestUi();
+      showToast(`Mesure de FC max démarrée (${list.length} utilisateur(s)) : effort maximal jusqu'à épuisement. Cliquez sur FC MAX pour terminer.`, 'info');
+    }
+    function endMaxTest(cancel) {
+      state.maxTest.active = false;
+      updateMaxTestUi();
+      if (cancel) { showToast('Mesure de FC max interrompue : aucune valeur enregistrée.', 'info'); return; }
+      const results = state.students.filter(st => st.maxT && !st.imported).map(st => {
+        const prev = st.fcMaxMeasured > 0 ? st.fcMaxMeasured : 0;
+        const v = st.maxT.peak;
+        return { st, value: v >= 100 && v <= 230 ? v : null, inst: st.maxT.inst, prev, theo: calcFcMaxGellish(st.age || 21) };
+      });
+      state.maxResults = results;
+      const rows = results.map((x, i) => `<div class="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800 bg-slate-900/60 text-xs">
+          <span class="font-mono font-bold text-slate-200 w-24">${escHtml(x.st.name)}</span>
+          <span class="flex-1 text-[11px] text-slate-400">${x.prev ? 'actuelle ' + x.prev + ' (mesurée)' : 'actuelle ' + x.theo + ' (théorique)'}${x.value ? '' : ' · signal insuffisant'}</span>
+          <span class="font-mono font-bold w-16 text-right ${x.value ? 'text-rose-300' : 'text-slate-500'}">${x.value ? x.value + ' bpm' : '--'}</span>
+          ${x.value ? `<label class="inline-flex items-center gap-1 text-[11px] text-slate-300" title="Effort réellement maximal : enregistrer cette FC max dans le profil"><input type="checkbox" data-max="${i}" checked class="w-4 h-4 accent-rose-500"> enregistrer</label>` : ''}
+        </div>`).join('');
+      document.getElementById('oppProfBody').innerHTML = `
+        <div class="font-bold text-sm text-slate-100">FC max : résultats de la mesure (${formatDuration(state.maxTest.seconds)})</div>
+        <p class="text-[11px] text-slate-400">FC max = valeur la plus haute de la moyenne glissante sur ${MAX_WIN_SEC} s (évite les pics isolés du capteur). Décochez les utilisateurs qui n'ont pas fourni un effort maximal : leur FC max actuelle est conservée. Les valeurs cochées remplacent la FC max du profil et s'appliquent aux zones d'intensité de toutes leurs sessions.</p>
+        <div class="max-h-80 overflow-y-auto space-y-1">${rows || '<p class="text-xs text-slate-500 italic">Aucun utilisateur mesuré.</p>'}</div>
+        <div class="flex justify-end gap-2">
+          <button onclick="document.getElementById('oppProfModal').classList.add('hidden')" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs">Ne pas enregistrer</button>
+          <button onclick="saveMaxResults()" class="px-3 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold">Enregistrer</button>
+        </div>`;
+      document.getElementById('oppProfModal').classList.remove('hidden');
+    }
+    async function saveMaxResults() {
+      const results = state.maxResults || [];
+      const okSet = new Set(Array.from(document.querySelectorAll('#oppProfBody input[data-max]:checked')).map(c => +c.dataset.max));
+      let n = 0; const notSaved = [];
+      for (let i = 0; i < results.length; i++) {
+        const x = results[i];
+        if (!x.value || !okSet.has(i)) continue;
+        x.st.fcMaxMeasured = x.value; calculateZones(x.st);
+        const p = dbState.teacher ? dbState.profiles[x.st.studentNumber] : null;
+        if (!p) { notSaved.push(x.st.studentNumber); continue; }
+        try {
+          await fbDb.collection('profiles').doc(p.code).update({ fcMaxMeasured: x.value, updatedAt: Date.now() });
+          Object.assign(p, { fcMaxMeasured: x.value, updatedAt: Date.now() });
+          x.st.profileStamp = p.updatedAt; n++;
+        } catch (e) { notSaved.push(x.st.studentNumber); }
+      }
+      document.getElementById('oppProfModal').classList.add('hidden');
+      renderStudentsGrid(); updateLiveChart(); updatePhysioFrame();
+      if (n) showToast(`FC max enregistrée pour ${n} utilisateur(s).`, 'success');
+      if (notSaved.length) showToast(`Non enregistrée dans la base (pas de QR ou base non connectée) : n° ${notSaved.join(', ')}. La valeur est utilisée pour cette séance.`, 'info');
+    }
+    setInterval(() => {
+      if (!state.maxTest.active) return;
+      state.maxTest.seconds++;
+      state.students.forEach(st => {
+        if (!st.maxT || st.imported) return;
+        const hr = st.currentHr;
+        const ok = hr > 30 && hr <= 230 && !st.hrProvisional && (!st.characteristic || st.hasRealHr);
+        if (!ok) { st.maxT.buf = []; return; }   // fenêtre de 5 s continue uniquement
+        st.maxT.inst = Math.max(st.maxT.inst, hr);
+        st.maxT.buf.push(hr); if (st.maxT.buf.length > MAX_WIN_SEC) st.maxT.buf.shift();
+        if (st.maxT.buf.length === MAX_WIN_SEC) st.maxT.peak = Math.max(st.maxT.peak, Math.round(st.maxT.buf.reduce((a, b) => a + b, 0) / MAX_WIN_SEC));
+      });
+      updateMaxTestUi();
     }, 1000);
 
     // Au démarrage de la séance principale : le protocole éventuel est interrompu
@@ -2050,9 +2154,13 @@
           showToast("Connectez d'abord au moins un capteur pour démarrer une session.", 'info');
           return;
         }
+        if (state.maxTest && state.maxTest.active) {
+          showToast("Terminez d'abord la mesure de FC max (bouton FC MAX), puis démarrez le Live.", 'error');
+          return;
+        }
         // Pas de session tant que le protocole de FC de repos est en cours
         if (state.preSession && state.preSession.active) {
-          showToast("Terminez d'abord le protocole de FC de repos (bouton FC REPOS), puis démarrez la session.", 'error');
+          showToast("Terminez d'abord le protocole de FC de repos (bouton FC REPOS), puis démarrez le Live.", 'error');
           return;
         }
         // Pas de session sans FC de repos : les zones d'intensité seraient fausses
@@ -2148,7 +2256,7 @@
       const fromBase = state.students.length > 0 && state.students.every(s => s.importSource === 'base');
       const saved = fromBase || (state.savedBilanKey && state.savedBilanKey === bilanKey());
       if (!fromBase && !confirm(saved
-        ? "Retirer ce bilan de l'écran ? Il est sauvegardé dans la base : vous pourrez le rouvrir depuis « Base »."
+        ? "Retirer ce bilan de l'écran ? Il est sauvegardé dans la base : vous pourrez le rouvrir depuis « Sessions »."
         : "Supprimer ce bilan ? Il n'a pas été sauvegardé : ses données seront définitivement perdues.")) return;
       resetEntireSession(true);
       showToast(fromBase || saved ? 'Bilan retiré de l\'écran (conservé dans la base).' : 'Bilan supprimé.', 'info');
@@ -3002,6 +3110,8 @@
           refreshDbButton();
           refreshGroupChip();
           renderDbModal();
+          if (!document.getElementById('sessionsModal').classList.contains('hidden')) openSessionsModal();
+          if (!document.getElementById('settingsModal').classList.contains('hidden')) openSettingsModal(settingsGid);
         });
       } catch (e) {
         console.error('Initialisation Firebase impossible', e);
@@ -3130,9 +3240,8 @@
 
     // Retour à la base depuis un bilan ouvert depuis la base : même n° choisi, même liste, mêmes sessions cochées
     async function backToBase() {
-      await openDbModal();
-      const sel = document.getElementById('dbSessionsNum');
-      if (sel && dbState.backSel) sel.value = dbState.backSel;
+      dbState.sessionsSel = dbState.backSel || dbState.sessionsSel;
+      await openSessionsModal(true);
       renderSessionsList();
       (dbState.backChecked || []).forEach(i => { const cb = document.querySelector(`#dbSessionsList input[data-si="${i}"]`); if (cb) cb.checked = true; });
     }
@@ -3148,7 +3257,7 @@
       document.getElementById('dbModal').classList.add('hidden');
       if (!fromUser) return;
       const fromBase = state.students.length > 0 && state.students.some(s => s.imported && s.importSource === 'base');
-      if (fromBase) resetSessionKeepSensors();
+      if (fromBase && document.getElementById('sessionsModal').classList.contains('hidden')) resetSessionKeepSensors();
     }
 
     async function dbLogin() {
@@ -3164,7 +3273,7 @@
     }
     async function dbLogout() { stopAllLiveStreams(); stopRemoteListener(); try { await fbAuth.signOut(); } catch (e) {} }
 
-    function dbStatus(m) { const el = document.getElementById('dbStatusText'); if (el) el.textContent = m || ''; }
+    function dbStatus(m) { document.querySelectorAll('.dbStatusText').forEach(el => { el.textContent = m || ''; }); }
 
     function renderDbModal() {
       const body = document.getElementById('dbModalBody');
@@ -3172,29 +3281,7 @@
       const btn = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition';
       const inp = 'bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 text-xs focus:outline-none focus:border-polar-500';
 
-      if (!dbState.ready) {
-        body.innerHTML = `<p class="text-xs text-rose-300">La base n'est pas joignable (connexion internet ?). Rechargez la page une fois en ligne.</p>`;
-        return;
-      }
-      if (!dbState.user) {
-        body.innerHTML = `
-          <p class="text-xs text-slate-400">Connectez-vous avec le compte enseignant créé dans Firebase (Authentication).</p>
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
-            <input id="dbEmail" type="email" placeholder="E-mail" class="${inp}">
-            <input id="dbPassword" type="password" placeholder="Mot de passe" class="${inp}" onkeydown="if(event.key==='Enter')dbLogin()">
-            <button onclick="dbLogin()" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Se connecter</button>
-          </div>`;
-        return;
-      }
-      if (!dbState.teacher) {
-        body.innerHTML = `
-          <p class="text-xs text-amber-300">Connecté (${escHtml(dbState.user.email)}), mais ce compte n'est pas encore déclaré comme enseignant.</p>
-          <p class="text-xs text-slate-400">Dans Firestore, créez une collection <b>teachers</b> avec un document dont l'identifiant est :</p>
-          <div class="font-mono text-xs bg-slate-950 border border-slate-700 rounded-lg p-2 select-all text-amber-300">${escHtml(dbState.user.uid)}</div>
-          <p class="text-xs text-slate-400">(un champ quelconque, par exemple nom = « enseignant »), puis reconnectez-vous.</p>
-          <button onclick="dbLogout()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Se déconnecter</button>`;
-        return;
-      }
+      if (!dbState.teacher) { body.innerHTML = needLoginHtml(); return; }
 
       const nums = Object.entries(state.sensorMapping).map(([id, n]) => ({ id, num: Number(n) })).sort((a, b) => a.num - b.num);
       const urlSet = !!getStudentPageUrl();
@@ -3216,59 +3303,83 @@
       const numOptions = nums.map(({ num }) => `<option value="${num}">N° ${num}</option>`).join('');
 
       body.innerHTML = `
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-emerald-300">Connecté : ${escHtml(dbState.user.email)}</span>
-          <button onclick="dbLogout()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-300">Se déconnecter</button>
-        </div>
-
         ${groupBarHtml(btn)}
 
-        <div class="text-xs text-slate-300 bg-slate-900/60 border border-slate-800 rounded-lg p-2">
-          <b>FC en direct</b> : la FC des capteurs appairés ici s'affiche dans l'onglet « Live » de l'espace de chaque utilisateur.
-          <span id="liveStreamState" class="block mt-1 text-[11px]">${liveStreamStateHtml()}</span>
-        </div>
-
-        <div class="space-y-1">
-          <label class="text-[11px] text-slate-400 block">Adresse de la page étudiant (GitHub Pages), ex. https://votre-compte.github.io/staps-polar/etudiant.html</label>
-          <div class="flex gap-2">
-            <input id="dbStudentUrl" type="url" value="${escHtml(getStudentPageUrl())}" placeholder="https://…/etudiant.html" class="${inp} flex-1">
-            <button onclick="setStudentPageUrl(document.getElementById('dbStudentUrl').value); renderDbModal(); showToast('Adresse enregistrée.', 'success')" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Enregistrer</button>
-          </div>
-          ${urlSet ? '' : '<p class="text-[11px] text-amber-300">Renseignez cette adresse pour pouvoir afficher les QR codes.</p>'}
-        </div>
+        ${urlSet ? '' : `<p class="text-[11px] text-amber-300">Renseignez l'adresse de la page utilisateur (GitHub) dans <button onclick="openSettingsModal(curGroup())" class="underline">Paramètres</button> pour pouvoir afficher les QR codes.</p>`}
 
         <div>
           <div class="flex items-center justify-between mb-1">
-            <span class="text-[10px] uppercase tracking-wider text-slate-400">Utilisateurs (table de mappage) et QR codes
+            <span class="text-[10px] uppercase tracking-wider text-slate-400">Utilisateurs (table d'association) et QR codes
               <span class="normal-case tracking-normal ml-2 text-emerald-300">FC de repos « protocole » : ${Object.values(dbState.profiles).filter(x => x.fcRestProtocol > 0).length} / ${Object.keys(dbState.profiles).length} utilisateur(s)</span></span>
             <span class="space-x-1">
               <button onclick="createMissingQr()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Créer les QR manquants</button>
               <button onclick="printAllQr()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Imprimer les fiches QR</button>
             </span>
           </div>
-          <div class="max-h-56 overflow-y-auto rounded-lg border border-slate-800">
+          <div class="max-h-[50vh] overflow-y-auto rounded-lg border border-slate-800">
             <table class="w-full text-xs"><thead class="bg-slate-900 text-[10px] uppercase text-slate-500 text-left sticky top-0">
               <tr><th class="p-1.5">N°</th><th class="p-1.5">Capteur</th><th class="p-1.5">Âge</th><th class="p-1.5">FC repos / max</th><th class="p-1.5">État</th><th class="p-1.5"></th></tr>
-            </thead><tbody>${rows || '<tr><td colspan="6" class="p-2 text-slate-500 italic">Table de mappage vide.</td></tr>'}</tbody></table>
+            </thead><tbody>${rows || '<tr><td colspan="6" class="p-2 text-slate-500 italic">Table d\'association vide (Paramètres).</td></tr>'}</tbody></table>
           </div>
-        </div>
-
-        <div>
-          <div class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Sessions enregistrées</div>
-          <div class="flex flex-wrap items-center gap-2">
-            <select id="dbSessionsNum" class="${inp}"><option value="">Choisir un n°…</option><option value="all">Tous les utilisateurs</option>${numOptions}</select>
-            <button onclick="loadSessionsList()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Afficher</button>
-            <button onclick="openSelectedSessions()" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Bilan des sessions cochées</button>
-            <button onclick="deleteSelectedSessions()" class="${btn} bg-slate-800 hover:bg-rose-900/50 text-rose-300">Supprimer</button>
-          </div>
-          <div id="dbSessionsList" class="mt-2 max-h-56 overflow-y-auto space-y-1"></div>
         </div>
 
         <div class="flex items-center justify-between pt-2 border-t border-slate-800">
-          <span id="dbStatusText" class="text-[11px] text-slate-400"></span>
+          <span class="dbStatusText text-[11px] text-slate-400"></span>
           <button onclick="exportWholeBase()" class="${btn} bg-emerald-700 hover:bg-emerald-600 text-white">Exporter toute la base (JSON)</button>
         </div>`;
+    }
+
+    // Message affiché dans Base, Sessions et Teams tant que l'enseignant n'est pas connecté
+    function needLoginHtml() {
+      return `<div class="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-100 space-y-2">
+          <div>${!dbState.ready ? "La base n'est pas joignable (connexion internet ?). Rechargez la page une fois en ligne." : (dbState.user ? "Ce compte n'est pas encore déclaré comme enseignant." : "Connectez-vous à la base de données dans Paramètres.")}</div>
+          ${dbState.ready ? `<button onclick="openSettingsModal(curGroup())" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white">Ouvrir les Paramètres</button>` : ''}
+        </div>`;
+    }
+
+    // ===== Espace Sessions : toutes les sessions du groupe, filtre par utilisateur, bilans, import depuis un capteur =====
+    async function openSessionsModal(keep) {
+      document.getElementById('sessionsModal').classList.remove('hidden');
+      renderSessionsModal();
+      refreshHeaderButtons();
+      lucide.createIcons();
+      if (!dbState.teacher) return;
+      if (!keep) { const sel = document.getElementById('dbSessionsNum'); if (sel) sel.value = dbState.sessionsSel || 'all'; await loadSessionsList(); }
+    }
+    function closeSessionsModal(fromUser) {
+      document.getElementById('sessionsModal').classList.add('hidden');
+      refreshHeaderButtons();
+      if (!fromUser) return;
+      const fromBase = state.students.length > 0 && state.students.some(s => s.imported && s.importSource === 'base');
+      if (fromBase) resetSessionKeepSensors();
+    }
+    function renderSessionsModal() {
+      const body = document.getElementById('sessionsBody');
+      if (!body) return;
+      document.getElementById('sessionsTitle').textContent = 'Sessions' + (dbState.teacher ? ' · ' + groupName(curGroup()) : '');
+      if (!dbState.teacher) { body.innerHTML = needLoginHtml() + importSensorBlockHtml(); return; }
+      const btn = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition';
+      const inp = 'bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 text-xs focus:outline-none focus:border-polar-500';
+      const nums = [...new Set(Object.values(state.sensorMapping).map(Number).concat(Object.keys(dbState.profiles).map(Number)))].sort((a, b) => a - b);
+      const numOptions = nums.map(num => { const p = dbState.profiles[num]; return `<option value="${num}">N° ${num}${p && p.pseudo ? ' · ' + escHtml(p.pseudo) : ''}</option>`; }).join('');
+      body.innerHTML = `
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="dbSessionsNum" onchange="dbState.sessionsSel = this.value; loadSessionsList()" class="${inp}"><option value="all">Tous les utilisateurs</option>${numOptions}</select>
+          <label class="inline-flex items-center gap-1 text-[11px] text-slate-400"><input type="checkbox" onchange="document.querySelectorAll('#dbSessionsList input[data-si]').forEach(c => c.checked = this.checked)" class="w-4 h-4 accent-rose-600"> tout cocher</label>
+          <span class="flex-1"></span>
+          <button onclick="openSelectedSessions()" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Bilan des sessions cochées</button>
+          <button onclick="deleteSelectedSessions()" class="${btn} bg-slate-800 hover:bg-rose-900/50 text-rose-300">Supprimer</button>
+        </div>
+        <div id="dbSessionsList" class="max-h-[55vh] overflow-y-auto space-y-1"></div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+          <span class="dbStatusText text-[11px] text-slate-400"></span>
+          ${importSensorBlockHtml()}
+        </div>`;
+      const sel = document.getElementById('dbSessionsNum'); if (sel) sel.value = dbState.sessionsSel || 'all';
       renderSessionsList();
+    }
+    function importSensorBlockHtml() {
+      return `<button onclick="closeSessionsModal(); openSensorImportModal()" title="Importer une séance enregistrée dans un capteur et l'attribuer à son utilisateur" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-sky-700 hover:bg-sky-600 text-white inline-flex items-center gap-1.5"><i data-lucide="bluetooth" class="w-3.5 h-3.5"></i>Importer depuis un capteur</button>`;
     }
 
     // Âge modifié dans la Base : FC max théorique (Gellish), FC de réserve et seuils recalculés partout
@@ -3390,17 +3501,19 @@
     }
 
     // Calcul et publication des cumuls du groupe actif et de ses Teams
-    async function computeAndPublishStats(full) {
-      if (!dbState.teacher || !fbDb || statsBusy) return null;
+    async function computeAndPublishStats(full, forGid) {
+      if (!dbState.teacher || !fbDb) return null;
+      while (statsBusy) await new Promise(r => setTimeout(r, 200));   // une publication à la fois
       statsBusy = true;
       try {
-        const gid = curGroup();
+        const gid = forGid || curGroup(), isCur = gid === curGroup();
         const g = dbState.groups.find(x => x.id === gid);
         if (!g) return null;
         if (!g.pubId) { g.pubId = newPubId(); await fbDb.collection('groups').doc(gid).update({ pubId: g.pubId }); }
         const profs = (await fbDb.collection('profiles').where('group', '==', gid).get()).docs.filter(d => d.data().active);
-        teamsList = (await fbDb.collection('teams').where('group', '==', gid).get()).docs.map(d => ({ id: d.id, ...d.data() }))
+        const teamsG = (await fbDb.collection('teams').where('group', '==', gid).get()).docs.map(d => ({ id: d.id, ...d.data() }))
           .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        if (isCur) teamsList = teamsG;
         await statsLoad(profs, full);
         const settings = groupSettings(g);
         const weekStart = stWeekStart(Date.now()), wk = stDayKey(weekStart);
@@ -3411,10 +3524,10 @@
             pubPseudo: settings.pseudos ? (p.pseudo || '').slice(0, 20) : '',   // pseudos masqués : non publiés
             all: stTotals(days, p.age || 21, ''), week: stTotals(days, p.age || 21, wk) };
         }).sort((a, b) => a.num - b.num);
-        const teamOf = num => teamsList.find(t => (t.members || []).includes(num));
+        const teamOf = num => teamsG.find(t => (t.members || []).includes(num));
         // profils : identifiants des résumés à lire (groupe, team)
         const batch = fbDb.batch(); let nUp = 0;
-        for (const t of teamsList) if (!t.pubId) { t.pubId = newPubId(); batch.update(fbDb.collection('teams').doc(t.id), { pubId: t.pubId }); nUp++; }
+        for (const t of teamsG) if (!t.pubId) { t.pubId = newPubId(); batch.update(fbDb.collection('teams').doc(t.id), { pubId: t.pubId }); nUp++; }
         users.forEach(u => {
           const t = teamOf(u.num);
           const want = { groupPub: g.pubId, team: t ? t.id : '', teamPub: t ? t.pubId : '' };
@@ -3429,7 +3542,7 @@
           topWeek: users.slice().sort((a, b) => stRank(a.week, b.week)).slice(0, TOP_N).map(u => stRow(u, 'week')) };
         await fbDb.collection('stats').doc(g.pubId).set(groupDoc);
         const teamDocs = {};
-        for (const t of teamsList) {
+        for (const t of teamsG) {
           const mem = users.filter(u => (t.members || []).includes(u.num));
           const d = { ...base, kind: 'team', name: t.name || '', members: mem.length,
             all: stSum(mem.map(u => u.all)), week: stSum(mem.map(u => u.week)),
@@ -3439,8 +3552,9 @@
           await fbDb.collection('stats').doc(t.pubId).set(d);
         }
         users.forEach(u => { const p = Object.values(dbState.profiles).find(x => x.code === u.code); if (p) { const t = teamOf(u.num); p.groupPub = g.pubId; p.team = t ? t.id : ''; p.teamPub = t ? t.pubId : ''; } });
-        statsLast = { gid, users, groupDoc, teamDocs, at: Date.now() };
-        return statsLast;
+        const res = { gid, users, groupDoc, teamDocs, at: Date.now() };
+        if (isCur) statsLast = res;
+        return res;
       } catch (e) {
         console.warn('Cumuls non publiés', e);
         if (!document.getElementById('teamsModal').classList.contains('hidden')) showToast('Cumuls non publiés : ' + (e.code || e.message) + ' (règles Firestore à jour ?)', 'error');
@@ -3455,7 +3569,7 @@
     const stKm = m => ((m || 0) / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' km';
     let teamsPer = 'all', teamsEdit = null;
     async function openTeamsModal() {
-      if (!dbState.teacher) { showToast("Connectez-vous à la base (bouton « Base ») pour gérer les Teams.", 'info'); openDbModal(); return; }
+      if (!dbState.teacher) { showToast("Connectez-vous à la base (Paramètres) pour gérer les Teams.", 'info'); openSettingsModal(curGroup()); return; }
       document.getElementById('teamsModal').classList.remove('hidden');
       document.getElementById('teamsTitle').textContent = 'Teams · ' + groupName(curGroup());
       document.getElementById('teamsBody').innerHTML = '<p class="text-xs text-slate-400">Calcul des cumuls du groupe…</p>';
@@ -3466,16 +3580,39 @@
     }
 
     // ----- Fenêtre Paramètres (groupe actif) -----
-    function openSettingsModal() {
-      if (!dbState.teacher) { showToast("Connectez-vous à la base (bouton « Base ») pour régler les paramètres.", 'info'); openDbModal(); return; }
-      const g = dbState.groups.find(x => x.id === curGroup());
+    let settingsGid = null;   // groupe choisi dans la fenêtre Paramètres
+    function openSettingsModal(gid) {
+      settingsGid = gid || settingsGid || curGroup();
+      if (dbState.teacher && !dbState.groups.some(x => x.id === settingsGid)) settingsGid = curGroup();
+      const g = dbState.teacher ? dbState.groups.find(x => x.id === settingsGid) : null;
       const st = groupSettings(g);
       const row = (k, title, txt) => `<label class="flex items-start gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60 cursor-pointer">
-          <input type="checkbox" data-set="${k}" ${st[k] ? 'checked' : ''} class="mt-0.5 w-5 h-5 accent-sky-500">
+          <input type="checkbox" data-set="${k}" ${st[k] ? 'checked' : ''} class="shrink-0 mt-0.5 w-5 h-5 accent-sky-500">
           <span><span class="block text-sm font-semibold text-slate-100">${title}</span><span class="block text-[11px] text-slate-400 leading-snug">${txt}</span></span></label>`;
-      document.getElementById('settingsTitle').textContent = 'Paramètres · ' + groupName(curGroup());
-      document.getElementById('settingsBody').innerHTML = `
-        <p class="text-[11px] text-slate-400">Réglages de l'espace utilisateur pour le groupe <b class="text-slate-200">${escHtml(groupName(curGroup()))}</b> (chaque groupe a ses propres réglages).</p>
+      const mapCount = Object.keys(state.sensorMapping || {}).length;
+      const sensors = `
+        <div class="text-xs font-semibold text-slate-300 uppercase tracking-wide">Capteurs</div>
+        <div class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60">
+          <span><span class="block text-sm font-semibold text-slate-100">Table d'association</span>
+            <span class="block text-[11px] text-slate-400 leading-snug">Correspondance ID capteur ➔ n° d'utilisateur (${mapCount} association(s)), enregistrée sur cet appareil.</span></span>
+          <button onclick="openConnectModal('mapping')" class="shrink-0 px-3 py-1.5 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1"><i data-lucide="table" class="w-3.5 h-3.5"></i>Ouvrir</button>
+        </div>`;
+      document.getElementById('settingsTitle').textContent = 'Paramètres';
+      if (!g) {
+        document.getElementById('settingsBody').innerHTML = settingsTopHtml() + sensors + `
+          <div class="text-xs font-semibold text-slate-300 uppercase tracking-wide pt-1">Espace utilisateur</div>
+          <p class="text-[11px] text-slate-400">Connectez-vous à la base (ci-dessus) pour régler les onglets Groupe / Team et les pseudos.</p>`;
+        document.getElementById('settingsModal').classList.remove('hidden');
+        lucide.createIcons();
+        return;
+      }
+      const opts = dbState.groups.map(x => `<option value="${escHtml(x.id)}" ${x.id === g.id ? 'selected' : ''}>${escHtml(x.name)}${x.id === curGroup() ? ' (actif)' : ''}${x.paused ? ' (en pause)' : ''}</option>`).join('');
+      document.getElementById('settingsBody').innerHTML = settingsTopHtml() + sensors + `
+        <div class="text-xs font-semibold text-slate-300 uppercase tracking-wide pt-1">Espace utilisateur</div>
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] text-slate-400">Réglages du groupe</span>
+          <select id="settingsGroup" onchange="openSettingsModal(this.value)" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-100">${opts}</select>
+        </div>
         ${row('groupTab', 'Onglet Groupe', 'Cumuls du groupe et TOP 5 dans l\'espace utilisateur.')}
         ${row('teamTab', 'Onglet Team', 'Cumuls de la Team et liste de ses membres dans l\'espace utilisateur.')}
         ${row('pseudos', 'Pseudos', 'Case « Pseudo » dans le profil de l\'utilisateur et pseudos affichés dans Groupe et Team. Masqués : « Utilisateur n° » partout, et les pseudos ne sont plus publiés (ils restent visibles pour vous dans la Base).')}
@@ -3487,17 +3624,57 @@
       document.getElementById('settingsModal').classList.remove('hidden');
       lucide.createIcons();
     }
+    // Paramètres : connexion à la base de données et adresse de la page utilisateur (GitHub Pages)
+    function settingsTopHtml() {
+      const btn = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition';
+      const inp = 'bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 text-xs focus:outline-none focus:border-polar-500';
+      const head = t => `<div class="text-xs font-semibold text-slate-300 uppercase tracking-wide">${t}</div>`;
+      let db;
+      if (!dbState.ready) db = `<p class="text-xs text-rose-300">La base n'est pas joignable (connexion internet ?). Rechargez la page une fois en ligne.</p>`;
+      else if (!dbState.user) db = `
+          <p class="text-[11px] text-slate-400">Connectez-vous avec le compte enseignant créé dans Firebase (Authentication).</p>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <input id="dbEmail" type="email" placeholder="E-mail" class="${inp}">
+            <input id="dbPassword" type="password" placeholder="Mot de passe" class="${inp}" onkeydown="if(event.key==='Enter')dbLogin()">
+            <button onclick="dbLogin()" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Se connecter</button>
+          </div>`;
+      else if (!dbState.teacher) db = `
+          <p class="text-xs text-amber-300">Connecté (${escHtml(dbState.user.email)}), mais ce compte n'est pas encore déclaré comme enseignant.</p>
+          <p class="text-[11px] text-slate-400">Dans Firestore, créez une collection <b>teachers</b> avec un document dont l'identifiant est :</p>
+          <div class="font-mono text-xs bg-slate-950 border border-slate-700 rounded-lg p-2 select-all text-amber-300">${escHtml(dbState.user.uid)}</div>
+          <p class="text-[11px] text-slate-400">(un champ quelconque, par exemple nom = « enseignant »), puis reconnectez-vous.</p>
+          <button onclick="dbLogout()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Se déconnecter</button>`;
+      else db = `
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="text-emerald-300">Connecté : ${escHtml(dbState.user.email)}</span>
+            <button onclick="dbLogout()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-300">Se déconnecter</button>
+          </div>
+          <div class="text-[11px] text-slate-400"><b class="text-slate-300">FC en direct</b> : la FC des capteurs appairés ici s'affiche dans l'onglet « Live » de chaque utilisateur.
+            <span id="liveStreamState" class="block mt-1">${liveStreamStateHtml()}</span></div>`;
+      return `
+        ${head('Base de données')}
+        <div class="p-3 rounded-xl border border-slate-700 bg-slate-900/60 space-y-2">${db}</div>
+        ${head('Page utilisateur (GitHub Pages)')}
+        <div class="p-3 rounded-xl border border-slate-700 bg-slate-900/60 space-y-1">
+          <label class="text-[11px] text-slate-400 block">Adresse de la page utilisateur, ex. https://votre-compte.github.io/etudiant/etudiant.html (utilisée pour les QR codes)</label>
+          <div class="flex gap-2">
+            <input id="dbStudentUrl" type="url" value="${escHtml(getStudentPageUrl())}" placeholder="https://…/etudiant.html" class="${inp} flex-1">
+            <button onclick="setStudentPageUrl(document.getElementById('dbStudentUrl').value); renderDbModal(); showToast('Adresse enregistrée.', 'success')" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Enregistrer</button>
+          </div>
+          ${getStudentPageUrl() ? '' : '<p class="text-[11px] text-amber-300">Renseignez cette adresse pour pouvoir afficher les QR codes.</p>'}
+        </div>`;
+    }
     function closeSettingsModal() { document.getElementById('settingsModal').classList.add('hidden'); }
     async function saveSettings() {
-      const g = dbState.groups.find(x => x.id === curGroup()); if (!g) return;
+      const g = dbState.groups.find(x => x.id === settingsGid); if (!g) return;
       const settings = { ...SETTINGS_DEFAULT };
       document.querySelectorAll('#settingsBody input[data-set]').forEach(c => { settings[c.dataset.set] = c.checked; });
       try {
         await fbDb.collection('groups').doc(g.id).update({ settings });
         g.settings = settings;
         closeSettingsModal();
-        const r = await computeAndPublishStats(false);   // réglages publiés avec les cumuls
-        showToast(r ? 'Paramètres enregistrés et publiés.' : 'Paramètres enregistrés (publication à la prochaine actualisation).', r ? 'success' : 'info');
+        const r = await computeAndPublishStats(false, g.id);   // réglages publiés avec les cumuls de ce groupe
+        showToast(r ? `Paramètres du groupe « ${g.name} » enregistrés et publiés.` : 'Paramètres enregistrés (publication à la prochaine actualisation).', r ? 'success' : 'info');
       } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
     }
     function closeTeamsModal() { document.getElementById('teamsModal').classList.add('hidden'); teamsEdit = null; }
@@ -3814,7 +3991,7 @@
     }
 
     async function saveBilanToBase() {
-      if (!dbState.teacher) { showToast('Connectez-vous à la base pour sauvegarder.', 'info'); openDbModal(); return; }
+      if (!dbState.teacher) { showToast('Connectez-vous à la base (Paramètres) pour sauvegarder.', 'info'); openSettingsModal(curGroup()); return; }
       if (!state.students.length) { showToast('Aucun bilan à sauvegarder.', 'info'); return; }
       const missing = [], saved = [], skipped = [], already = [];
       for (const s of state.students) {
@@ -3975,7 +4152,7 @@
       el.innerHTML = list.map((r, i) => `
         <label class="flex items-center gap-2 p-1.5 rounded-lg border border-slate-800 bg-slate-900/60 text-xs cursor-pointer">
           <input type="checkbox" data-si="${i}" class="w-4 h-4 accent-rose-600">
-          <span class="font-mono font-bold text-slate-200 w-14">N° ${r.num}</span>
+          <span class="font-mono font-bold text-slate-200 w-14">N° ${r.num}${dbState.profiles[r.num] && dbState.profiles[r.num].pseudo ? `<span class="block font-sans font-normal text-[10px] text-sky-300 truncate">${escHtml(dbState.profiles[r.num].pseudo)}</span>` : ''}</span>
           <span class="text-slate-300 flex-1">${escHtml(sessionSummaryText(r))} ${r.opportunity ? `<b class="text-polar-400">(${escHtml(sessionTypeText(r))})</b>` : TODO_BADGE}</span>
           <button type="button" onclick="event.preventDefault(); editSessionActivity(${i})" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300" title="Opportunité d'activité physique et activité">Activité</button>
           <span class="text-[10px] text-slate-500">${r.by === 'etudiant' ? 'étudiant' : 'enseignant'}${r.oldQr ? ' · ancien QR' : ''}</span>
@@ -4012,7 +4189,7 @@
       // mémorise la liste affichée et les sessions cochées pour le bouton « ← Retour à la base »
       dbState.backSel = (document.getElementById('dbSessionsNum') || {}).value || '';
       dbState.backChecked = Array.from(document.querySelectorAll('#dbSessionsList input[data-si]:checked')).map(x => +x.dataset.si);
-      closeDbModal();
+      closeSessionsModal();
       showImportedBilan(students, `${students.length} session(s) chargée(s) depuis la base.`);
     }
 
@@ -4411,8 +4588,8 @@
     }
 
     async function openUserSpace(num) {
-      if (!dbState.teacher) { showToast("Connectez-vous à la base pour ouvrir l'espace d'un utilisateur.", 'info'); openDbModal(); return; }
-      if (!getStudentPageUrl()) { showToast("Renseignez d'abord l'adresse de la page étudiant dans « Base ».", 'info'); openDbModal(); return; }
+      if (!dbState.teacher) { showToast("Connectez-vous à la base (Paramètres) pour ouvrir l'espace d'un utilisateur.", 'info'); openSettingsModal(curGroup()); return; }
+      if (!getStudentPageUrl()) { showToast("Renseignez d'abord l'adresse de la page utilisateur dans Paramètres.", 'info'); openSettingsModal(curGroup()); return; }
       await refreshProfilesQuietly();
       const p = dbState.profiles[num];
       if (!p) { showToast(`Pas encore de QR pour le n°${num} : créez-le dans « Base ».`, 'info'); openDbModal(); return; }
@@ -4467,8 +4644,8 @@
         preSessionButton: !!(state.preSession && state.preSession.active),
         tilesToggleButton: tileModeActive,
         mainSessionActionButton: state.sessionPhase === 'MAIN_SESSION',
-        dbButton: src === 'base' || !document.getElementById('dbModal').classList.contains('hidden'),
-        sensorImportButton: src === 'capteur' || !document.getElementById('sensorRecModal').classList.contains('hidden'),
+        dbButton: !document.getElementById('dbModal').classList.contains('hidden'),
+        sessionsButton: src === 'base' || src === 'capteur' || !document.getElementById('sessionsModal').classList.contains('hidden') || !document.getElementById('sensorRecModal').classList.contains('hidden'),
         csvImportButton: src.startsWith('csv')
       };
       Object.entries(on).forEach(([id, v]) => { const b = document.getElementById(id); if (b) b.classList.toggle('hb-on', !!v); });
@@ -4481,16 +4658,16 @@
       if (badge) { badge.classList.toggle('hidden', !fromBase); badge.classList.toggle('flex', fromBase); }
       const back = document.getElementById('backBaseBar');
       if (back) back.classList.toggle('hidden', !fromBase);
-      // Icône : ▶ pour démarrer, ■ pour arrêter une session en cours
+      // Icône : 🔴 pour démarrer le Live, ■ pour l'arrêter
       const running = state.sessionPhase === 'MAIN_SESSION';
       const ic = document.getElementById('mainSessionIcon');
       if (ic && ic.dataset.running !== String(running)) {
         ic.dataset.running = String(running);
-        ic.innerHTML = `<i data-lucide="${running ? 'square' : 'play'}" class="w-4 h-4"></i>`;
+        ic.innerHTML = running ? '<i data-lucide="square" class="w-4 h-4"></i>' : '🔴';   // 🔴 Live comme dans l'appli utilisateur ; ■ pour arrêter
         try { lucide.createIcons(); } catch (e) {}
       }
       const sb = document.getElementById('mainSessionActionButton');
-      if (sb) sb.title = state.sessionPhase === 'MAIN_SESSION' ? 'Terminer la session (et générer le bilan)' : 'Démarrer une session';
+      if (sb) sb.title = state.sessionPhase === 'MAIN_SESSION' ? 'Terminer le Live (et générer le bilan de session)' : 'Démarrer le Live (session enregistrée)';
     }
     setInterval(() => { refreshTilesButton(); updateTiles(); renderUserRail(); refreshHeaderButtons(); }, 500);
 
