@@ -1792,8 +1792,7 @@
         ${cell('📍 Distance', kmTxt(t.dist || 0), '#7dd3fc')}
         ${rows.length ? `<div class="pt-1 text-[10px] text-slate-400 flex gap-1.5 px-2">${kind === 'groupe' ? '<span class="w-3"></span>' : ''}<span class="flex-1">${kind === 'groupe' ? 'TOP ' + rows.length : 'Membres'}</span><span class="w-6 text-right">Sess.</span><span class="w-7 text-right">Jours</span><span class="w-[3.4rem] text-right">AP</span><span class="w-[3.4rem] text-right">APMV</span><span class="w-[3.2rem] text-right">km</span></div>
           <div class="space-y-1">${list}</div>` : ''}
-        <p class="text-[10px] text-slate-500 leading-snug">${kind === 'groupe' ? 'Classement : jours actifs, puis APMV, puis durée d\'AP. ' : ''}Actualisé le ${up.toLocaleDateString('fr-FR')} à ${hourTxt(up)} par l'appli de votre enseignant.
-          <button onclick="renderCollective('${kind}', true)" class="underline text-slate-400">Recharger</button></p>`;
+        <p class="text-[10px] text-slate-500 leading-snug">${kind === 'groupe' ? 'Classement : jours actifs, puis APMV, puis durée d\'AP. ' : ''}Cumuls publiés par votre enseignant le ${up.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} à ${hourTxt(up)}. Les sessions ajoutées depuis seront comptées à sa prochaine mise à jour.</p>`;
     }
 
     function renderSuivi() {

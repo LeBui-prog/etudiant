@@ -3538,13 +3538,14 @@
       for (const pd of profs) {
         const code = pd.id;
         let c = statsCache[code];
+        if (!full && c && c.live) continue;   // tenu à jour en continu (surveillance en direct)
         if (full || !c) c = statsCache[code] = { sessions: {}, gps: {}, since: 0 };
         const since = c.since, now = Date.now();
         const qS = since ? pd.ref.collection('sessions').where('savedAt', '>', since) : pd.ref.collection('sessions');
-        const qG = since ? pd.ref.collection('gps').where('savedAt', '>', since) : pd.ref.collection('gps');
         (await qS.get()).docs.forEach(d => { c.sessions[d.id] = { id: d.id, ...d.data() }; });
-        try { (await qG.get()).docs.forEach(d => { c.gps[d.id] = { id: d.id, ...d.data() }; }); } catch (e) {}
-        c.since = now - 60000;   // marge (horloges des appareils)
+        // distances : petits documents, relus en entier à chaque fois (ajouts, suppressions et rattachements à une session)
+        try { const g = {}; (await pd.ref.collection('gps').get()).docs.forEach(d => { g[d.id] = { id: d.id, ...d.data() }; }); c.gps = g; } catch (e) {}
+        c.since = now - 10 * 60000;   // marge de 10 min (horloges des téléphones parfois décalées)
       }
     }
 
@@ -3563,6 +3564,7 @@
           .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
         if (isCur) teamsList = teamsG;
         await statsLoad(profs, full);
+        if (isCur) { const key = gid + ':' + profs.map(d => d.id).sort().join(','); if (full || statsLive.key !== key) startStatsLive(key, profs); }
         const settings = groupSettings(g);
         const weekStart = stWeekStart(Date.now()), wk = stDayKey(weekStart), today = stDayKey(new Date());
         const users = profs.map(pd => {
@@ -3613,6 +3615,39 @@
         return null;
       } finally { statsBusy = false; }
     }
+    // ===== Surveillance en continu (appli enseignant ouverte) : sessions et distances du groupe actif =====
+    // Chaque ajout, modification ou suppression déclenche une republication des cumuls ~20 s plus tard.
+    const statsLive = { key: '', unsubs: [], timer: null };
+    function stopStatsLive() {
+      statsLive.unsubs.forEach(u => { try { u(); } catch (e) {} });
+      statsLive.unsubs = []; statsLive.key = '';
+      Object.values(statsCache).forEach(c => { c.live = false; });
+    }
+    function startStatsLive(key, profs) {
+      stopStatsLive();
+      statsLive.key = key;
+      const start = Date.now() - 10 * 60000;
+      profs.forEach(pd => {
+        const c = statsCache[pd.id];
+        if (!c || typeof pd.ref.collection('sessions').onSnapshot !== 'function') return;
+        c.live = true;
+        const onErr = e => { console.warn('Surveillance des cumuls', e); c.live = false; };
+        statsLive.unsubs.push(pd.ref.collection('sessions').where('savedAt', '>', start).onSnapshot(snap => {
+          let ch = false;
+          snap.docChanges().forEach(x => { if (x.type === 'removed') delete c.sessions[x.doc.id]; else c.sessions[x.doc.id] = { id: x.doc.id, ...x.doc.data() }; ch = true; });
+          if (ch) scheduleStatsPublish();
+        }, onErr));
+        statsLive.unsubs.push(pd.ref.collection('gps').onSnapshot(snap => {
+          const g = {}; snap.docs.forEach(d => { g[d.id] = { id: d.id, ...d.data() }; });
+          if (JSON.stringify(g) !== JSON.stringify(c.gps)) { c.gps = g; scheduleStatsPublish(); }
+        }, onErr));
+      });
+    }
+    function scheduleStatsPublish() {
+      clearTimeout(statsLive.timer);
+      statsLive.timer = setTimeout(() => computeAndPublishStats(false).then(() => { if (currentPage === 'teams') renderTeamsModal(); }), 20000);
+    }
+
     // Actualisation automatique : toutes les 10 min (nouveautés seulement)
     setInterval(() => { if (dbState.teacher) computeAndPublishStats(false).then(() => { if (!document.getElementById('teamsModal').classList.contains('hidden')) renderTeamsModal(); }); }, 10 * 60 * 1000);
 
@@ -3804,7 +3839,7 @@
         <div class="flex items-center justify-between"><div class="font-semibold text-sm text-slate-200">Teams du groupe</div>
           <button onclick="newTeam()" class="px-3 py-1.5 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold">+ Nouvelle Team</button></div>
         ${teamCards || '<p class="text-xs text-slate-500 italic">Aucune Team dans ce groupe.</p>'}
-        <p class="text-[10px] text-slate-500 leading-snug">Les utilisateurs voient les cumuls de leur groupe (TOP ${TOP_N}) et de leur Team (tous les membres), avec leur pseudo, sinon « Utilisateur n° ». Cumuls recalculés à l'ouverture de l'appli, après chaque sauvegarde de bilan et toutes les 10 min ; « Actualiser » relit toutes les données (sessions supprimées comprises).</p>`;
+        <p class="text-[10px] text-slate-500 leading-snug">Les utilisateurs voient les cumuls de leur groupe (TOP ${TOP_N}) et de leur Team (tous les membres), avec leur pseudo, sinon « Utilisateur n° ». Tant que cette appli est ouverte, les cumuls sont republiés automatiquement environ 20 s après chaque session ou distance ajoutée ; « Actualiser » relit toutes les données (anciennes sessions supprimées comprises).</p>`;
     }
     async function newTeam() {
       const name = (prompt('Nom de la nouvelle Team :') || '').trim().slice(0, 30);
