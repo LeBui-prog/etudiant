@@ -105,7 +105,7 @@
       <nav class="flex items-center gap-1" aria-label="Pages">
         <button id="liveTabButton" onclick="goLive()" title="Suivi en direct des capteurs connectés" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="activity" class="w-4 h-4"></i><span>Live</span></button>
         <button id="sessionsButton" onclick="openSessionsModal()" title="Sessions enregistrées : consultation, filtre par utilisateur, bilans et import depuis un capteur" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="list" class="w-4 h-4"></i><span>Sessions</span></button>
-        <button id="dbButton" onclick="openDbModal()" title="Groupe : groupes, utilisateurs et QR codes" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="database" class="w-4 h-4"></i><span>Groupe</span></button>
+        <button id="dbButton" onclick="openDbModal()" title="Membres : groupes, utilisateurs et QR codes" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="qr-code" class="w-4 h-4"></i><span>Membres</span></button>
         <button id="teamsButton" onclick="openTeamsModal()" title="Teams et cumuls du groupe (émulation collective)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="users" class="w-4 h-4"></i><span>Teams</span></button>
         <button id="settingsButton" onclick="openSettingsModal(curGroup())" title="Paramètres : connexion à la base, page utilisateur, table d'association, espace utilisateur" class="relative hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="settings" class="w-4 h-4"></i><span>Paramètres</span><span id="dbStatusDot" class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-slate-900" style="background:#64748b"></span></button>
       </nav>
@@ -205,7 +205,7 @@
           <h3 class="font-bold text-sm text-slate-200 flex items-center space-x-2 whitespace-nowrap">
             <i data-lucide="users" class="w-4 h-4 text-polar-500"></i>
             <span>Utilisateurs Connectés (<span id="connectedCount">0</span>)</span>
-            <span id="groupChip" onclick="openDbModal()" class="hidden cursor-pointer text-[11px] font-semibold text-sky-200 bg-sky-500/10 border border-sky-500/40 px-2 py-0.5 rounded-lg" title="Groupe actif (à changer dans la page Groupe)"></span>
+            <span id="groupChip" onclick="openDbModal()" class="hidden cursor-pointer text-[11px] font-semibold text-sky-200 bg-sky-500/10 border border-sky-500/40 px-2 py-0.5 rounded-lg" title="Groupe actif (à changer dans la page Membres)"></span>
           </h3>
 
           <div class="flex items-center space-x-1.5 whitespace-nowrap">
@@ -354,8 +354,8 @@
     </section>
     <section id="dbModal" class="hidden space-y-3 ">
       <div class="flex items-center gap-2 pt-1">
-        <i data-lucide="database" class="w-5 h-5 text-polar-500"></i>
-        <h2 class="font-bold text-lg text-slate-100">Groupe · utilisateurs et QR codes</h2>
+        <i data-lucide="qr-code" class="w-5 h-5 text-polar-500"></i>
+        <h2 class="font-bold text-lg text-slate-100">Membres · utilisateurs et QR codes</h2>
       </div>
       <div class="glass-panel p-4 md:p-5 rounded-2xl border border-slate-800"><div id="dbModalBody" class="space-y-4"></div></div>
     </section>
@@ -3405,6 +3405,7 @@
       const nums = [...new Set(Object.values(state.sensorMapping).map(Number).concat(Object.keys(dbState.profiles).map(Number)))].sort((a, b) => a - b);
       const numOptions = nums.map(num => { const p = dbState.profiles[num]; return `<option value="${num}">N° ${num}${p && p.pseudo ? ' · ' + escHtml(p.pseudo) : ''}</option>`; }).join('');
       body.innerHTML = `
+        <div>${groupSelectHtml()}</div>
         ${importSensorBlockHtml()}
         <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800">
           <select id="dbSessionsNum" onchange="dbState.sessionsSel = this.value; loadSessionsList()" class="${inp}"><option value="all">Tous les utilisateurs</option>${numOptions}</select>
@@ -3702,7 +3703,7 @@
         </div>
         ${row('groupTab', 'Onglet Groupe', 'Cumuls du groupe et TOP 5 dans l\'espace utilisateur.')}
         ${row('teamTab', 'Onglet Team', 'Cumuls de la Team et liste de ses membres dans l\'espace utilisateur.')}
-        ${row('pseudos', 'Pseudos', 'Case « Pseudo » dans le profil de l\'utilisateur et pseudos affichés dans Groupe et Team. Masqués : « Utilisateur n° » partout, et les pseudos ne sont plus publiés (ils restent visibles pour vous dans la page Groupe).')}
+        ${row('pseudos', 'Pseudos', 'Case « Pseudo » dans le profil de l\'utilisateur et pseudos affichés dans Groupe et Team. Masqués : « Utilisateur n° » partout, et les pseudos ne sont plus publiés (ils restent visibles pour vous dans la page Membres).')}
         <p class="text-[10px] text-slate-500">Les utilisateurs voient le changement à la prochaine ouverture de leur appli, ou en ouvrant l'onglet concerné (une minute au plus).</p>
         <div class="flex justify-end gap-2">
           <button onclick="openSettingsModal(settingsGid)" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs" title="Revenir aux réglages enregistrés">Annuler les changements</button>
@@ -3839,7 +3840,7 @@
       const top = S.users.slice().sort((a, b) => stRank(a[per], b[per])).slice(0, TOP_N);
       body.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2"><div class="flex gap-1 p-1 rounded-xl bg-slate-950/60 border border-slate-800">${seg('day', "Aujourd'hui")}${seg('week', 'Semaine')}${seg('all', 'Depuis le début')}</div>
+          <div class="flex flex-wrap items-center gap-3">${groupSelectHtml()}<div class="flex gap-1 p-1 rounded-xl bg-slate-950/60 border border-slate-800">${seg('day', "Aujourd'hui")}${seg('week', 'Semaine')}${seg('all', 'Depuis le début')}</div>
             ${per === 'week' ? `<span class="text-[11px] text-slate-400">depuis le lundi ${wk.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</span>` : ''}</div>
           <div class="flex items-center gap-2"><span class="text-[10px] text-slate-500">Publié à ${new Date(S.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
             <button onclick="refreshTeams()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-semibold">Actualiser</button></div>
@@ -3911,6 +3912,18 @@
       try { renderStudentsGrid(); } catch (e) {}
       showToast('Groupe actif : ' + groupName(id), 'success');
       statsLast = null; computeAndPublishStats(false);
+    }
+    // Menu « Groupe » des pages Sessions et Teams : change le groupe actif, puis recharge la page
+    function groupSelectHtml() {
+      const g = curGroup();
+      const list = dbState.groups.filter(x => x.id === g || !(dbState.hidePaused && groupPaused(x.id)));
+      return `<label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-200">Groupe
+          <select onchange="switchGroupPage(this.value)" class="bg-slate-950 border border-sky-500/50 rounded-lg py-1.5 text-xs text-slate-100">${list.map(x => `<option value="${x.id}" ${x.id === g ? 'selected' : ''}>${escHtml(x.name)}${groupPaused(x.id) ? ' (en pause)' : ''}</option>`).join('')}</select></label>`;
+    }
+    async function switchGroupPage(id) {
+      if (id !== curGroup()) await switchGroup(id);
+      if (currentPage === 'sessions') await openSessionsModal();
+      else if (currentPage === 'teams') await openTeamsModal();
     }
     async function newGroup() {
       const name = (prompt('Nom du nouveau groupe (ex. L1-G2, TD3, Personnel) :') || '').trim();
@@ -4129,7 +4142,7 @@
       if (saved.length) { showToast(`${saved.length} session(s) sauvegardée(s) dans la base.`, 'success'); computeAndPublishStats(false); }
       if ((saved.length || already.length) && !missing.length) state.savedBilanKey = bilanKey();   // bilan entièrement sauvegardé
       if (already.length) showToast(`Déjà enregistrée(s) par l'utilisateur, non dupliquée(s) : n° ${[...new Set(already)].join(', ')}.`, 'info');
-      if (missing.length) showToast(`Pas de QR pour le(s) n° ${[...new Set(missing)].join(', ')} : créez-le(s) dans la page « Groupe », puis sauvegardez à nouveau.`, 'error');
+      if (missing.length) showToast(`Pas de QR pour le(s) n° ${[...new Set(missing)].join(', ')} : créez-le(s) dans la page « Membres », puis sauvegardez à nouveau.`, 'error');
       if (!saved.length && !missing.length && skipped.length) showToast('Ces sessions viennent déjà de la base.', 'info');
     }
 
@@ -4772,7 +4785,7 @@
       if (!getStudentPageUrl()) { showToast("Renseignez d'abord l'adresse de la page utilisateur dans Paramètres.", 'info'); openSettingsModal(curGroup()); return; }
       await refreshProfilesQuietly();
       const p = dbState.profiles[num];
-      if (!p) { showToast(`Pas encore de QR pour le n°${num} : créez-le dans la page « Groupe ».`, 'info'); openDbModal(); return; }
+      if (!p) { showToast(`Pas encore de QR pour le n°${num} : créez-le dans la page « Membres ».`, 'info'); openDbModal(); return; }
       document.getElementById('userSpaceTitle').innerText = `Espace de l'utilisateur n°${num}` + (p.sensorId ? ` · capteur ${p.sensorId}` : '');
       const base = getStudentPageUrl().split('#')[0];
       const sep = base.includes('?') ? '&' : '?';
