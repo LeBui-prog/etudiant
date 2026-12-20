@@ -152,8 +152,10 @@
     <iframe id="userSpaceFrame" title="Espace utilisateur" allow="bluetooth" class="flex-1 w-full max-w-5xl mx-auto rounded-2xl border border-slate-800 bg-slate-950"></iframe>
   </div>
 
-  <div id="tilesOverlay" class="hidden fixed left-0 right-0 bottom-0 z-30 bg-slate-950 p-2">
+  <div id="tilesOverlay" class="hidden fixed inset-0 bg-slate-950 p-2" style="z-index:70">
     <div id="tilesGrid" style="display:grid;gap:8px;width:100%;height:100%"></div>
+    <!-- Petit bouton de retour (plein écran) -->
+    <button id="tilesExitBtn" onclick="toggleTilesMode()" title="Retour au mode classique (Échap)" class="fixed top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-slate-900/90 hover:bg-slate-700 border border-slate-600 text-slate-300 text-[11px] font-bold opacity-50 hover:opacity-100 transition" style="z-index:71">✕</button>
   </div>
 
   <main class="flex-1 p-3 md:p-6 max-w-7xl mx-auto w-full space-y-6">
@@ -4764,15 +4766,27 @@
         window.scrollTo(0, 0);
         placeTilesOverlay();
         updateTiles();
-      }
+        tilesFullscreen(true);
+      } else tilesFullscreen(false);
     }
+    // Plein écran du navigateur pour les vignettes (si l'appareil le permet ; sinon la fenêtre entière est utilisée)
+    function tilesFullscreen(on) {
+      const de = document.documentElement;
+      const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      try {
+        if (on && !isFs) { const r = de.requestFullscreen || de.webkitRequestFullscreen; if (r) { const pr = r.call(de); if (pr && pr.catch) pr.catch(() => {}); } }
+        if (!on && isFs) { const x = document.exitFullscreen || document.webkitExitFullscreen; if (x) { const pr = x.call(document); if (pr && pr.catch) pr.catch(() => {}); } }
+      } catch (e) {}
+    }
+    // Sortie du plein écran (Échap, geste du système) : retour au mode classique
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
+      if (!(document.fullscreenElement || document.webkitFullscreenElement) && tileModeActive) toggleTilesMode();
+      else if (tileModeActive) setTimeout(layoutTiles, 150);
+    }));
 
-    // Vignettes affichées sous la rangée de boutons du Live (🔴 Live, ⊞, FC REPOS, FC MAX, ↺ restent accessibles)
+    // Vignettes en plein écran (petit bouton « ✕ Retour » en haut à droite)
     function placeTilesOverlay() {
-      const row = document.getElementById('mainSessionActionButton');
-      const header = document.querySelector('header');
-      const top = row && row.offsetParent ? Math.round(row.parentElement.getBoundingClientRect().bottom + 8) : header.offsetHeight;
-      document.getElementById('tilesOverlay').style.top = Math.max(header.offsetHeight, top) + 'px';
+      document.getElementById('tilesOverlay').style.top = '0px';
     }
     window.addEventListener('resize', () => { if (tileModeActive) { placeTilesOverlay(); layoutTiles(); } });
     // Échap : retour au mode classique
