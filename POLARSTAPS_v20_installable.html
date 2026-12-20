@@ -163,12 +163,15 @@
       <button onclick="backToBase()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100">← Retour aux sessions</button>
     </div>
     <div id="liveMonitorSection" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div class="lg:col-span-4 space-y-4">
-        <!-- Mesures de groupe et session (au-dessus des utilisateurs connectés) -->
-        <div class="flex flex-wrap items-center justify-center gap-2">
+      <!-- Boutons du Live (pleine largeur, au-dessus des utilisateurs connectés) -->
+        <div class="flex flex-wrap items-center gap-2 -mb-2" style="grid-column:1 / -1">
       <button id="mainSessionActionButton" onclick="handleMainSessionAction()" title="Démarrer le Live (session enregistrée)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <span id="mainSessionIcon" class="inline-flex">🔴</span>
         <span id="mainSessionActionText">Live</span>
+      </button>
+      <button id="tilesToggleButton" onclick="toggleTilesMode()" title="Basculer entre le mode classique (graphique) et l'affichage en vignettes de tous les capteurs" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+        <span id="tilesToggleText" class="hidden"></span>
       </button>
       <button id="preSessionButton" onclick="togglePreSession()" title="FC de repos de tous les utilisateurs connectés (protocole ESH) : assis, jambes non croisées, 5 min de repos puis 2 mesures de 30 s (≈ 6 min)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <i data-lucide="timer" class="w-4 h-4"></i>
@@ -179,13 +182,8 @@
         <i data-lucide="trending-up" class="w-4 h-4"></i>
         <span id="maxTestButtonText">FC MAX</span>
       </button>
-      <button id="tilesToggleButton" onclick="toggleTilesMode()" title="Basculer entre le mode classique (graphique) et l'affichage en vignettes de tous les capteurs" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
-        <i data-lucide="layout-grid" class="w-4 h-4"></i>
-        <span id="tilesToggleText">Vignettes</span>
-      </button>
       <button id="resetButton" onclick="resetEntireSession()" title="Réinitialiser : efface les courbes, le chrono et le bilan affichés (par exemple une session lancée par erreur), sans rien enregistrer. Capteurs et profils conservés." class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
-        <span>Réinitialiser</span>
       </button>
 
       <div id="preSessionTimerDisplay" class="hidden items-center space-x-2 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-mono">
@@ -200,6 +198,7 @@
         <span id="sessionPhaseBadge" class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Session</span>
       </div>
         </div>
+      <div class="lg:col-span-4 space-y-4">
         <div class="flex flex-wrap items-center justify-center gap-2">
           <h3 class="font-bold text-sm text-slate-200 flex items-center space-x-2 whitespace-nowrap">
             <i data-lucide="users" class="w-4 h-4 text-polar-500"></i>
@@ -4713,7 +4712,7 @@
       if (!tileModeActive && isImportMode()) return;   // entrée interdite en mode import
       tileModeActive = !tileModeActive;
       document.getElementById('tilesOverlay').classList.toggle('hidden', !tileModeActive);
-      document.getElementById('tilesToggleText').innerText = 'Vignettes';   // rouge = mode vignettes actif
+      /* icône seule */   // rouge = mode vignettes actif
       document.body.style.overflow = tileModeActive ? 'hidden' : '';
       if (tileModeActive) {
         tileSignature = '';
