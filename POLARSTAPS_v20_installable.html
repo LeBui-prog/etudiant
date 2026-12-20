@@ -103,7 +103,7 @@
 
     <div class="flex items-center space-x-2">
       <nav class="flex items-center gap-1 pr-2 mr-1 border-r border-slate-700" aria-label="Pages">
-        <button id="liveTabButton" onclick="showPage('live')" title="Suivi en direct, mesures et bilan" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="activity" class="w-4 h-4"></i><span>Live</span></button>
+        <button id="liveTabButton" onclick="goLive()" title="Suivi en direct des capteurs connectés" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="activity" class="w-4 h-4"></i><span>Live</span></button>
         <button id="sessionsButton" onclick="openSessionsModal()" title="Sessions enregistrées : consultation, filtre par utilisateur, bilans et import depuis un capteur" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="list" class="w-4 h-4"></i><span>Sessions</span></button>
         <button id="dbButton" onclick="openDbModal()" title="Groupe : groupes, utilisateurs et QR codes" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="database" class="w-4 h-4"></i><span>Groupe</span></button>
         <button id="teamsButton" onclick="openTeamsModal()" title="Teams et cumuls du groupe (émulation collective)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap"><i data-lucide="users" class="w-4 h-4"></i><span>Teams</span></button>
@@ -1988,7 +1988,7 @@
       if (!state.students.length) return;
 
       // Durée totale de la séance = temps cumulé dans toutes les zones (utilisateur le plus long si les durées diffèrent)
-      const durations = state.students.map(s => s.history.filter(h => h.phase === 'MAIN_SESSION').length);
+      const durations = state.students.map(s => s.manualRec ? (s.manualRec.duration || 0) : s.history.filter(h => h.phase === 'MAIN_SESSION').length);
       const maxDur = Math.max(...durations);
       const minDur = Math.min(...durations);
       const durBadge = document.getElementById('sessionTotalDuration');
@@ -1998,9 +1998,10 @@
         durBadge.classList.remove('hidden');
       }
 
-      const sorted = [...state.students].sort((a, b) => a.studentNumber - b.studentNumber);
+      const sorted = [...state.students].sort((a, b) => (a.studentNumber - b.studentNumber) || ((a.startEpoch || 0) - (b.startEpoch || 0)));
 
       sorted.forEach(student => {
+        if (student.manualRec) { chartsGrid.appendChild(manualSessionCard(student)); return; }   // session sans capteur : fiche sans courbe
         student.zonesTime = { Z1: 0, Z2: 0, Z3: 0, Z4: 0, Z5: 0 };
 
         const noRest = !(student.fcRest > 0);   // ni FC de repos signalée ni protocole : pas de bilan par zones
@@ -2118,6 +2119,27 @@
           });
         }, 50);
       });
+    }
+
+    // Fiche d'une session sans capteur dans le bilan : informations seulement (pas de FC, intensité inconnue)
+    function manualSessionCard(student) {
+      const m = student.manualRec;
+      const prof = dbState.profiles ? dbState.profiles[student.studentNumber] : null;
+      const when = student.startEpoch ? new Date(student.startEpoch) : null;
+      const cell = (l, v, col) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg px-2 py-1.5 text-center min-w-0"><div class="text-[10px] truncate" style="color:${col || '#94a3b8'}">${l}</div><div class="font-mono font-bold text-sm text-slate-100 truncate">${v}</div></div>`;
+      const card = document.createElement('div');
+      card.className = 'glass-card p-4 rounded-2xl border border-slate-700 space-y-3';
+      card.innerHTML = `
+        <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800 pb-2">
+          <div class="text-sm font-bold text-slate-100">Utilisateur n°${student.studentNumber}${prof && prof.pseudo ? ` <span class="text-sky-300 font-semibold">· ${escHtml(prof.pseudo)}</span>` : ''}
+            ${sessionTypeText(student) ? `<span class="text-polar-400 font-semibold text-xs">(${escHtml(sessionTypeText(student))})</span>` : ''}</div>
+          <div class="text-[11px] text-slate-400">${when ? when.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + when.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : ''} · sans capteur</div>
+        </div>
+        <div class="grid gap-1.5" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          ${cell('Durée', formatTotalDuration(m.duration || 0))}${cell('Intensité', '?', '#94a3b8')}${cell((m.distManual ? '✍️' : '📍') + ' Distance', m.gpsDistance ? kmTxt(m.gpsDistance) : '--', '#7dd3fc')}
+        </div>
+        <div class="p-2.5 rounded-lg border border-slate-700 bg-slate-900/60 text-[11px] text-slate-400">Session déclarée sans capteur : pas de fréquence cardiaque, donc ni courbe ni zones d'intensité. Sa durée compte dans le volume d'activité physique de l'utilisateur.</div>`;
+      return card;
     }
 
     // LE VRAI DÉMARRAGE DE SESSION PRINCIPAL
@@ -3259,6 +3281,17 @@
       refreshHeaderButtons();
       try { lucide.createIcons(); } catch (e) {}
     }
+    // Onglet Live : toujours le suivi en direct. Un bilan importé (Sessions, capteur, CSV) est refermé ;
+    // les capteurs connectés sont retrouvés. Un bilan non sauvegardé demande confirmation.
+    function goLive() {
+      if (isImportMode()) {
+        const fromBase = state.students.length > 0 && state.students.every(s => s.importSource === 'base');
+        const saved = fromBase || (state.savedBilanKey && state.savedBilanKey === bilanKey());
+        if (!saved && !confirm("Revenir au suivi en direct ? Le bilan affiché n'est pas sauvegardé : il sera refermé.")) { showPage('live'); return; }
+        resetSessionKeepSensors();
+      }
+      showPage('live');
+    }
     function dbStatus(m) { document.querySelectorAll('.dbStatusText').forEach(el => { el.textContent = m || ''; }); }
 
     function renderDbModal() {
@@ -4208,11 +4241,20 @@
     function openSelectedSessions() {
       const all = checkedSessions();
       if (!all.length) { showToast('Cochez au moins une session.', 'info'); return; }
-      // sessions sans capteur : pas de fréquence cardiaque, donc pas de bilan par zones
+      // sessions sans capteur : fiche sans courbe (durée, opportunité, activité, distance ; intensité inconnue)
       const recs = all.filter(r => !r.manual && (r.hr || []).some(v => v != null));
-      if (recs.length < all.length) showToast(`${all.length - recs.length} session(s) sans capteur non incluse(s) : pas de fréquence cardiaque à analyser (consultables dans l'espace de l'utilisateur).`, 'info');
-      if (!recs.length) return;
+      const manuals = all.filter(r => r.manual);
+      if (!recs.length && !manuals.length) { showToast('Les sessions cochées ne contiennent aucune donnée.', 'info'); return; }
       if (!confirmReplaceBilan()) return;
+      const manualStudents = manuals.map(r => {
+        const prof = dbState.profiles[r.num];
+        const st = buildImportedStudent({ samples: [{ t: 0, hr: 0 }], rate: 1, fcMaxMeasured: prof && prof.fcMaxMeasured > 0 ? prof.fcMaxMeasured : 0 }, r.num, `Utilisateur n°${r.num}`, (prof && prof.age) || r.age || 21, 0);
+        st.history = []; st.currentHr = 0;
+        st.manualRec = { duration: r.duration || 0, gpsDistance: r.gpsDistance || 0, distManual: !!r.distManual };
+        st.startEpoch = r.t0; st.importSource = 'base';
+        st.activity = r.activity || ''; st.opportunity = r.opportunity || '';
+        return st;
+      });
       const students = recs.map(r => {
         const samples = (r.hr || []).map((v, i) => (v == null ? null : { t: i, hr: v })).filter(Boolean);
         // âge et FC max du profil actuel (sessions passées recalculées si l'âge a changé) ; FC de repos de la session
@@ -4232,7 +4274,8 @@
       dbState.backSel = (document.getElementById('dbSessionsNum') || {}).value || '';
       dbState.backChecked = Array.from(document.querySelectorAll('#dbSessionsList input[data-si]:checked')).map(x => +x.dataset.si);
       closeSessionsModal();
-      showImportedBilan(students, `${students.length} session(s) chargée(s) depuis la base.`);
+      const allSt = students.concat(manualStudents).sort((a, b) => (a.studentNumber - b.studentNumber) || ((a.startEpoch || 0) - (b.startEpoch || 0)));
+      showImportedBilan(allSt, `${allSt.length} session(s) chargée(s) depuis la base${manualStudents.length ? ` (dont ${manualStudents.length} sans capteur)` : ''}.`);
     }
 
     // Opportunité d'activité physique + activité d'une session de la base (mêmes menus que dans l'espace utilisateur)
@@ -4736,7 +4779,7 @@
 
         // Deux colonnes numériques par zone : durée en secondes, puis % de la durée totale (virgule décimale pour le tableur français)
         const noRest = !(student.fcRest > 0);   // pas de FC de repos : colonnes de zones vides
-        const realTotal = noRest ? hrs.length : Object.values(student.zonesTime || {}).reduce((a, b) => a + b, 0);
+        const realTotal = student.manualRec ? (student.manualRec.duration || 0) : (noRest ? hrs.length : Object.values(student.zonesTime || {}).reduce((a, b) => a + b, 0));
         const formatZone = (seconds) => { if (noRest) return ';'; const sec = Math.round(seconds || 0); return sec + ';' + (realTotal ? (sec / realTotal * 100).toFixed(1).replace('.', ',') : '0'); };
 
         const row = [
