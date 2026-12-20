@@ -3654,7 +3654,7 @@
     // ----- Fenêtre Teams -----
     const stFmt = sec => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
     const stKm = m => ((m || 0) / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' km';
-    let teamsPer = 'all', teamsEdit = null;
+    let teamsPer = 'day', teamsEdit = null;
     async function openTeamsModal() {
       if (!dbState.teacher) { showToast("Connectez-vous à la base (Paramètres) pour gérer les Teams.", 'info'); openSettingsModal(curGroup()); return; }
       showPage('teams');
@@ -3778,6 +3778,16 @@
           <tbody>${rows.map(([l, f, col]) => `<tr class="border-t border-slate-800"><td class="p-1.5" style="color:${col}">${l}</td>${ST_PERIODS.map(([k]) => `<td class="p-1.5 text-center font-mono font-bold text-slate-100">${d && d[k] ? f(d[k]) : '--'}</td>`).join('')}</tr>`).join('')}</tbody>
         </table></div>`;
     }
+    function stMemberRowsHtml(users, per, ranked) {
+      if (!users.length) return '<span class="text-[11px] text-slate-500 italic">Aucun membre : cliquez sur « Membres ».</span>';
+      const head = `<div class="flex items-center gap-2 px-2 text-[10px] uppercase text-slate-400">${ranked ? '<span class="w-4"></span>' : ''}<span class="flex-1">${ranked ? 'TOP ' + users.length + ' (vu par les utilisateurs)' : 'Membres'}</span><span class="w-12 text-right">Sess.</span><span class="w-12 text-right">Jours</span><span class="w-20 text-right">AP</span><span class="w-20 text-right">APMV</span><span class="w-20 text-right">km</span></div>`;
+      return head + `<div class="space-y-1">${users.map((u, i) => { const x = u[per] || {};
+        return `<div class="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-slate-950/40 border border-slate-800 text-xs">
+          ${ranked ? `<span class="w-4 text-slate-500 font-mono">${i + 1}</span>` : ''}
+          <span class="flex-1 min-w-0 truncate text-slate-200">n°${u.num}${u.pseudo ? ' · <span class="text-sky-300">' + escHtml(u.pseudo) + '</span>' : ''}</span>
+          <span class="w-12 text-right font-mono text-slate-300">${x.sessions || 0}</span><span class="w-12 text-right font-mono text-yellow-300">${x.days || 0} j</span>
+          <span class="w-20 text-right font-mono">${stFmt(x.ap)}</span><span class="w-20 text-right font-mono text-emerald-300">${stFmt(x.apmv)}</span><span class="w-20 text-right font-mono text-sky-300">${stKm(x.dist).replace(' km', '')}</span></div>`; }).join('')}</div>`;
+    }
     function stMembersHtml(users) {
       if (!users.length) return '<span class="text-[11px] text-slate-500 italic">Aucun membre : cliquez sur « Membres ».</span>';
       const cellTxt = x => `${x.sessions} sess. · ${x.days} j · ${stFmt(x.apmv)} · ${stKm(x.dist)}`;
@@ -3796,10 +3806,12 @@
       const S = statsLast;
       if (!S || S.gid !== curGroup()) { body.innerHTML = '<p class="text-xs text-rose-300">Cumuls indisponibles. Vérifiez la connexion et les règles Firestore, puis « Actualiser ».</p><button onclick="refreshTeams()" class="px-3 py-1.5 bg-slate-800 rounded-lg text-xs">Actualiser</button>'; return; }
       const wk = new Date(S.groupDoc.weekStart);
+      const per = teamsPer;
+      const seg = (k, l) => `<button onclick="teamsPer='${k}';renderTeamsModal()" class="px-3 py-1 rounded-lg text-[11px] font-semibold ${per === k ? 'bg-sky-600 text-white' : 'text-slate-300'}">${l}</button>`;
       const label = u => `n°${u.num}${u.pseudo ? ' · ' + escHtml(u.pseudo) : ''}`;
       const teamCards = teamsList.map(t => {
         const d = S.teamDocs[t.id];
-        const mem = S.users.filter(u => (t.members || []).includes(u.num)).sort((a, b) => stRank(a.all, b.all));
+        const mem = S.users.filter(u => (t.members || []).includes(u.num)).sort((a, b) => stRank(a[per], b[per]));
         const editing = teamsEdit === t.id;
         const editor = editing ? `<div class="p-2 rounded-lg border border-sky-500/40 bg-sky-500/5 space-y-2">
             <div class="text-[11px] text-sky-200">Cochez les membres de « ${escHtml(t.name)} ». Un utilisateur d'une autre Team y sera retiré.</div>
@@ -3820,21 +3832,22 @@
               </div>
             </div>
             ${editor}
-            ${stPeriodsHtml(d)}
-            ${stMembersHtml(mem)}
+            ${d ? stTotalsHtml(d[per]) : ''}
+            ${stMemberRowsHtml(mem, per, false)}
           </div>`;
       }).join('');
-      const top = S.groupDoc.topAll;
+      const top = S.users.slice().sort((a, b) => stRank(a[per], b[per])).slice(0, TOP_N);
       body.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-[11px] text-slate-400">Semaine en cours : depuis le lundi ${wk.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</div>
+          <div class="flex flex-wrap items-center gap-2"><div class="flex gap-1 p-1 rounded-xl bg-slate-950/60 border border-slate-800">${seg('day', "Aujourd'hui")}${seg('week', 'Semaine')}${seg('all', 'Depuis le début')}</div>
+            ${per === 'week' ? `<span class="text-[11px] text-slate-400">depuis le lundi ${wk.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</span>` : ''}</div>
           <div class="flex items-center gap-2"><span class="text-[10px] text-slate-500">Publié à ${new Date(S.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
             <button onclick="refreshTeams()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-semibold">Actualiser</button></div>
         </div>
         <div class="p-3 rounded-xl border border-sky-500/40 bg-slate-900/60 space-y-2">
           <div class="font-semibold text-sm">👥 Groupe ${escHtml(groupName(curGroup()))} <span class="text-[11px] text-slate-400 font-normal">· ${S.users.length} membre(s)</span></div>
-          ${stPeriodsHtml(S.groupDoc)}
-          <div class="text-[10px] text-slate-400">TOP ${TOP_N} (depuis le début) vu par les utilisateurs : ${top.map((m, i) => `${i + 1}. ${label(m)} (${m.days} j)`).join(' · ') || '—'}</div>
+          ${stTotalsHtml(S.groupDoc[per])}
+          ${stMemberRowsHtml(top, per, true)}
         </div>
         <div class="flex items-center justify-between"><div class="font-semibold text-sm text-slate-200">Teams du groupe</div>
           <button onclick="newTeam()" class="px-3 py-1.5 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold">+ Nouvelle Team</button></div>
