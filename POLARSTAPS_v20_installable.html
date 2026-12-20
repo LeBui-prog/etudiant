@@ -422,7 +422,7 @@
   </div>
 
   <div id="importCsvModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="glass-panel p-5 rounded-2xl max-w-2xl w-full space-y-3 border border-slate-700 shadow-2xl">
+    <div class="glass-panel p-5 rounded-2xl max-w-5xl w-full space-y-3 border border-slate-700 shadow-2xl">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
           <i data-lucide="upload" class="w-5 h-5 text-polar-500"></i>
@@ -432,11 +432,12 @@
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
-      <p class="text-[11px] text-slate-400 leading-snug">L'âge n'est pas présent dans les fichiers : vérifiez-le pour chaque utilisateur (21 ans par défaut). La FC de repos proposée est celle du profil de l'utilisateur ; sinon, indiquez-la. Case vide : pas de bilan par zones d'intensité pour cet utilisateur.</p>
+      <p class="text-[11px] text-slate-400 leading-snug">L'âge n'est pas présent dans les fichiers : vérifiez-le pour chaque utilisateur (21 ans par défaut). La FC de repos proposée est celle du profil de l'utilisateur ; sinon, indiquez-la. Case vide : pas de bilan par zones d'intensité pour cet utilisateur. Précisez aussi l'opportunité d'activité physique et l'activité de chaque séance (sinon « À compléter »).</p>
+      <div id="importOppAll" class="flex flex-wrap items-center gap-2 p-2 rounded-lg border border-slate-800 bg-slate-950/40"></div>
       <div class="max-h-[55vh] overflow-y-auto">
         <table class="w-full text-xs">
           <thead class="text-[10px] uppercase text-slate-500 text-left">
-            <tr><th class="p-1.5 w-16">N°</th><th class="p-1.5">Nom</th><th class="p-1.5 w-20">Âge</th><th class="p-1.5 w-28">FC repos</th></tr>
+            <tr><th class="p-1.5 w-16">N°</th><th class="p-1.5">Nom</th><th class="p-1.5 w-20">Âge</th><th class="p-1.5 w-28">FC repos</th><th class="p-1.5">Opportunité · activité</th></tr>
           </thead>
           <tbody id="importRows"></tbody>
         </table>
@@ -2458,10 +2459,28 @@
           <td class="p-1.5"><input type="text" value="${p.name.replace(/"/g, '&quot;')}" data-f="name" class="${inputCls}"><div class="text-[10px] text-slate-500 mt-0.5">${p.samples.length} mesures${p.hrSit ? ' · repos Polar : ' + p.hrSit : ''}${p.sourceInfo ? ' · ' + p.sourceInfo : ''}</div></td>
           <td class="p-1.5"><input type="number" min="3" max="99" value="${p.ageSuggested || 21}" data-f="age" class="${inputCls}"></td>
           <td class="p-1.5"><input type="number" min="30" max="150" value="${p.restSuggested}" placeholder="--" data-f="rest" class="${inputCls}">${prof ? `<div class="text-[10px] text-emerald-400 mt-0.5">profil${prof.fcMaxMeasured > 0 ? ' · FC max ' + prof.fcMaxMeasured : ''}</div>` : ''}</td>
+          <td class="p-1.5"><div class="flex flex-wrap gap-1">${oppSelectorsHtml('imp' + i, p.opportunity || '', p.activity || '', {})}</div></td>
         `;
         tbody.appendChild(tr);
       });
+      // Même opportunité / activité pour toutes les séances (ex. un cours)
+      document.getElementById('importOppAll').innerHTML = pendingImports.length > 1
+        ? `<span class="text-[11px] text-slate-300">Pour toutes les séances :</span>${oppSelectorsHtml('impAll', '', '', {})}
+           <button onclick="applyOppToAll()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold">Appliquer à toutes</button>`
+        : '';
+      document.getElementById('importOppAll').classList.toggle('hidden', pendingImports.length <= 1);
       document.getElementById('importCsvModal').classList.remove('hidden');
+    }
+    function applyOppToAll() {
+      const v = readOpp('impAll');
+      if (!v.opportunity) { showToast("Choisissez d'abord une opportunité.", 'info'); return; }
+      pendingImports.forEach((p, i) => {
+        const o = document.getElementById(`imp${i}_opp`); if (!o) return;
+        o.value = v.opportunity; oppChanged(`imp${i}`);
+        const a = document.getElementById(`imp${i}_act`);
+        if (v.activity && ![...a.options].some(x => x.value === v.activity)) a.insertAdjacentHTML('beforeend', `<option value="${escHtml(v.activity)}">${escHtml(v.activity)}</option>`);
+        a.value = v.activity || '';
+      });
     }
 
     function closeImportModal() {
@@ -2525,6 +2544,8 @@
         const age = parseInt(get('age'), 10) || 21;
         const rest = parseInt(get('rest'), 10) || p.restSuggested || 0;   // aucune FC de repos : pas de bilan par zones
         const st = buildImportedStudent(p, num, name, age, rest);
+        const ov = readOpp('imp' + i);   // opportunité / activité saisies à l'import
+        st.opportunity = ov.opportunity; st.activity = ov.opportunity ? ov.activity : '';
         st.startEpoch = p.startEpoch || null;
         st.realSensorId = p.realSensorId || '';
         st.importSource = p.source || 'import';
@@ -4029,7 +4050,8 @@
         fcMax: Number(student.fcMax) || calcFcMaxGellish(Number(student.age) || 21),
         source: student.imported ? (student.importSource || 'import') : 'direct',
         savedAt: Date.now(),
-        by: 'enseignant'
+        by: 'enseignant',
+        ...(student.opportunity ? { opportunity: student.opportunity, activity: student.activity || '' } : {})
       };
     }
 
