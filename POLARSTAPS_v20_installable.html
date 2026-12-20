@@ -3504,7 +3504,7 @@
     // Ligne d'un membre pour l'appli utilisateur : les trois périodes (jour, semaine, depuis le début)
     const stPick = x => ({ sessions: x.sessions, days: x.days, ap: x.ap, apmv: x.apmv, dist: x.dist });
     const stRow3 = u => ({ num: u.num, pseudo: u.pubPseudo || '', day: stPick(u.day), week: stPick(u.week), all: stPick(u.all) });
-    const stRow = (u, per) => ({ num: u.num, pseudo: u.pubPseudo || '', days: u[per].days, ap: u[per].ap, apmv: u[per].apmv, dist: u[per].dist });
+    const stRow = (u, per) => ({ num: u.num, pseudo: u.pubPseudo || '', sessions: u[per].sessions, days: u[per].days, ap: u[per].ap, apmv: u[per].apmv, dist: u[per].dist });
     function newPubId() { return 'p' + newSecretCode(); }
     // Paramètres de l'espace utilisateur, propres à chaque groupe (par défaut : tout affiché)
     const SETTINGS_DEFAULT = { groupTab: true, teamTab: true, pseudos: true };

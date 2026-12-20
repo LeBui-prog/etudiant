@@ -1735,7 +1735,7 @@
       if (!profile || !profile.groupPub) return;
       try { const d = await db.collection('stats').doc(profile.groupPub).get(); if (d.exists) { collStats.groupe = { pub: profile.groupPub, data: d.data(), at: Date.now() }; applyCollSettings(d.data().settings); } } catch (e) {}
     }
-    const collPer = { groupe: 'all', team: 'all' };
+    const collPer = { groupe: 'day', team: 'day' };
     async function renderCollective(kind, force) {
       const el = document.getElementById(kind);
       if (!el || !profile) return;
@@ -1764,36 +1764,34 @@
       if (d && d.settings) applyCollSettings(d.settings);
       if (currentView !== kind) return;   // onglet masqué par l'enseignant
       if (!d) { el.innerHTML = '<p class="text-xs text-slate-500">Cumuls pas encore publiés par votre enseignant.</p>'; return; }
-      // Trois périodes, de gauche à droite : aujourd'hui, semaine en cours, depuis le début
+      // Onglets de période : aujourd'hui, semaine en cours, depuis le début
+      const per = collPer[kind];
       const wkCur = new Date(); wkCur.setHours(0, 0, 0, 0); wkCur.setDate(wkCur.getDate() - ((wkCur.getDay() + 6) % 7));
       const fresh = { day: d.dayKey === dayKey(new Date()), week: (d.weekStart || 0) >= wkCur.getTime(), all: true };   // cumul publié aujourd'hui / cette semaine ?
-      const P = [['day', "Auj."], ['week', 'Semaine'], ['all', 'Total']];
-      const val = (k, f) => fresh[k] && d[k] ? f(d[k]) : '--';
-      const tRows = [['Sessions', x => x.sessions || 0, '#94a3b8'], ['Jours actifs', x => x.days || 0, '#facc15'], ["Durée d'AP", x => fmtUnits(x.ap || 0), '#e2e8f0'],
-        ['dont APMV', x => fmtUnits(x.apmv || 0), ZONES[2].color], ['📍 Distance', x => kmTxt(x.dist || 0), '#7dd3fc']];
-      const totals = `<div class="rounded-xl border border-slate-800 overflow-hidden"><table class="w-full text-[11px]">
-          <thead class="bg-slate-950/60 text-[10px] text-slate-400"><tr><th class="p-1.5 text-left font-normal"></th>${P.map(([, l]) => `<th class="p-1.5 text-center font-semibold">${l}</th>`).join('')}</tr></thead>
-          <tbody>${tRows.map(([l, f, c]) => `<tr class="border-t border-slate-800"><td class="p-1.5 whitespace-nowrap" style="color:${c}">${l}</td>${P.map(([k]) => `<td class="p-1.5 text-center font-mono font-bold">${val(k, f)}</td>`).join('')}</tr>`).join('')}</tbody>
-        </table></div>`;
+      const stale = !fresh[per] || !d[per];
+      const t = stale ? { sessions: 0, days: 0, ap: 0, apmv: 0, dist: 0 } : d[per];
+      const topKey = { day: 'topDay', week: 'topWeek', all: 'topAll' }[per];
+      const rows = stale ? [] : (d[topKey] || []);
+      const seg = (k, l) => `<button onclick="collPer['${kind}']='${k}';renderCollective('${kind}')" class="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold ${per === k ? 'bg-sky-600 text-white' : 'text-slate-300'}">${l}</button>`;
+      const cell = (label, val, color) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
+          <div class="text-[10px]" style="color:${color}">${label}</div><div class="font-mono font-bold text-sm">${val}</div></div>`;
       const me = Number(profile.num);
-      // membres : trois périodes (version récente de l'appli enseignant), sinon « depuis le début » seulement
-      const mem3 = d.members3 || (d.topAll || []).map(m => ({ num: m.num, pseudo: m.pseudo, all: m }));
-      const mCell = (m, k) => { const x = m[k]; if (!x || !fresh[k]) return '<span class="text-slate-600">--</span>';
-        return `${x.sessions != null ? `<span class="block text-slate-300">${x.sessions} sess.</span>` : ''}<span class="block text-yellow-300">${x.days} j</span><span class="block text-emerald-300">${fmtUnits(x.apmv || 0)}</span><span class="block text-sky-300">${kmTxt(x.dist || 0)}</span>`; };
-      const members = mem3.length ? `<div class="rounded-xl border border-slate-800 overflow-hidden"><table class="w-full text-[10px] leading-tight">
-          <thead class="bg-slate-950/60 text-slate-400"><tr><th class="p-1.5 text-left font-semibold">${kind === 'groupe' ? 'TOP ' + mem3.length : 'Membres'}</th>${P.map(([, l]) => `<th class="p-1.5 text-center font-semibold">${l}</th>`).join('')}</tr></thead>
-          <tbody>${mem3.map((m, i) => `<tr class="border-t border-slate-800 ${m.num === me ? 'bg-rose-500/10' : ''}">
-              <td class="p-1.5 font-semibold max-w-[6.5rem] truncate">${kind === 'groupe' ? `<span class="text-slate-500 font-mono">${i + 1}.</span> ` : ''}${esc((m.num === me && collSettings.pseudos !== false && profile.pseudo) || m.pseudo || 'Utilisateur n°' + m.num)}${m.num === me ? ' <span class="text-rose-300 font-normal">(vous)</span>' : ''}</td>
-              ${P.map(([k]) => `<td class="p-1.5 text-center font-mono whitespace-nowrap">${mCell(m, k)}</td>`).join('')}</tr>`).join('')}</tbody>
-        </table></div>
-        <p class="text-[10px] text-slate-500 -mt-1">Par membre : sessions · <span class="text-yellow-300">jours actifs</span> · <span class="text-emerald-300">APMV</span> · <span class="text-sky-300">distance</span>.</p>` : '';
+      const list = rows.map((m, i) => `<div class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] ${m.num === me ? 'bg-rose-500/10 border border-rose-500/40' : 'bg-slate-950/40 border border-slate-800'}">
+          ${kind === 'groupe' ? `<span class="w-3 text-slate-500 font-mono">${i + 1}</span>` : ''}
+          <span class="flex-1 min-w-0 font-semibold truncate">${esc((m.num === me && collSettings.pseudos !== false && profile.pseudo) || m.pseudo || 'Utilisateur n°' + m.num)}${m.num === me ? ' <span class="text-rose-300 font-normal">(vous)</span>' : ''}</span>
+          <span class="w-6 text-right font-mono text-slate-300">${m.sessions != null ? m.sessions : '--'}</span><span class="w-7 text-right font-mono text-yellow-300">${m.days} j</span><span class="w-[3.4rem] text-right font-mono">${fmtUnits(m.ap)}</span><span class="w-[3.4rem] text-right font-mono text-emerald-300">${fmtUnits(m.apmv)}</span><span class="w-[3.2rem] text-right font-mono text-sky-300">${m.dist != null ? kmTxt(m.dist).replace(' km', '') : '--'}</span></div>`).join('');
       const up = new Date(d.updatedAt || 0);
       el.innerHTML = `
         <div class="flex items-center justify-between gap-2"><div class="font-semibold text-sm truncate">${kind === 'groupe' ? '👥 Groupe : ' + esc(d.name) : '🤝 Team « ' + esc(d.name) + ' »'}</div>
           <div class="text-[10px] text-slate-500 whitespace-nowrap">${d.members} membre(s)</div></div>
-        <p class="text-[10px] text-slate-500 -mt-1">Semaine en cours : depuis le lundi ${wkCur.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}${!fresh.day ? " · pas encore de cumul publié aujourd'hui" : ''}</p>
-        ${totals}
-        ${members}
+        <div class="flex gap-1 p-1 rounded-xl bg-slate-950/60 border border-slate-800">${seg('day', "Aujourd'hui")}${seg('week', 'Semaine')}${seg('all', 'Depuis le début')}</div>
+        ${per === 'week' ? `<p class="text-[10px] text-slate-500">Semaine du ${wkCur.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}${stale ? ' : pas encore de cumul publié pour cette semaine.' : ''}</p>` : ''}
+        ${per === 'day' && stale ? `<p class="text-[10px] text-slate-500">Pas encore de cumul publié aujourd'hui.</p>` : ''}
+        <div class="grid grid-cols-2 gap-2">${cell('Sessions', t.sessions || 0, '#94a3b8')}${cell('Jours actifs (cumul)', t.days || 0, '#facc15')}</div>
+        <div class="grid grid-cols-2 gap-2">${cell("Durée totale d'AP", fmtUnits(t.ap || 0), '#e2e8f0')}${cell('dont APMV', fmtUnits(t.apmv || 0), ZONES[2].color)}</div>
+        ${cell('📍 Distance', kmTxt(t.dist || 0), '#7dd3fc')}
+        ${rows.length ? `<div class="pt-1 text-[10px] text-slate-400 flex gap-1.5 px-2">${kind === 'groupe' ? '<span class="w-3"></span>' : ''}<span class="flex-1">${kind === 'groupe' ? 'TOP ' + rows.length : 'Membres'}</span><span class="w-6 text-right">Sess.</span><span class="w-7 text-right">Jours</span><span class="w-[3.4rem] text-right">AP</span><span class="w-[3.4rem] text-right">APMV</span><span class="w-[3.2rem] text-right">km</span></div>
+          <div class="space-y-1">${list}</div>` : ''}
         <p class="text-[10px] text-slate-500 leading-snug">${kind === 'groupe' ? 'Classement : jours actifs, puis APMV, puis durée d\'AP. ' : ''}Actualisé le ${up.toLocaleDateString('fr-FR')} à ${hourTxt(up)} par l'appli de votre enseignant.
           <button onclick="renderCollective('${kind}', true)" class="underline text-slate-400">Recharger</button></p>`;
     }
