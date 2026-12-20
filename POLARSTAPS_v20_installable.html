@@ -129,6 +129,10 @@
         <span id="mainSessionActionText">Session</span>
       </button>
 
+      <button id="settingsButton" onclick="openSettingsModal()" title="Paramètres de l'espace utilisateur (groupe actif)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
+        <i data-lucide="settings" class="w-4 h-4"></i>
+        <span>Paramètres</span>
+      </button>
       <button id="teamsButton" onclick="openTeamsModal()" title="Teams et cumuls du groupe (émulation collective)" class="hb flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition whitespace-nowrap">
         <i data-lucide="users" class="w-4 h-4"></i>
         <span>Teams</span>
@@ -478,6 +482,19 @@
         <button onclick="closeDbModal(true)" title="Fermer et revenir à l'espace enseignant" class="text-slate-400 hover:text-slate-200"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
       <div id="dbModalBody" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="fixed inset-0 z-[55] bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4" onclick="if(event.target===this)closeSettingsModal()">
+    <div class="glass-panel p-5 rounded-2xl max-w-lg w-full space-y-3 border border-slate-700 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="font-bold text-base text-slate-100 flex items-center space-x-2">
+          <i data-lucide="settings" class="w-5 h-5 text-polar-500"></i>
+          <span id="settingsTitle">Paramètres</span>
+        </h3>
+        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-slate-200"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="settingsBody" class="space-y-3"></div>
     </div>
   </div>
 
@@ -3351,8 +3368,11 @@
     }
     const stSum = rows => rows.reduce((a, x) => { Object.keys(a).forEach(k => { a[k] += x[k] || 0; }); return a; }, { sessions: 0, days: 0, ap: 0, apmv: 0, dist: 0 });
     const stRank = (a, b) => (b.days - a.days) || (b.apmv - a.apmv) || (b.ap - a.ap);   // jours actifs, puis APMV, puis AP
-    const stRow = (u, per) => ({ num: u.num, pseudo: u.pseudo, days: u[per].days, ap: u[per].ap, apmv: u[per].apmv });
+    const stRow = (u, per) => ({ num: u.num, pseudo: u.pubPseudo || '', days: u[per].days, ap: u[per].ap, apmv: u[per].apmv });
     function newPubId() { return 'p' + newSecretCode(); }
+    // Paramètres de l'espace utilisateur, propres à chaque groupe (par défaut : tout affiché)
+    const SETTINGS_DEFAULT = { groupTab: true, teamTab: true, pseudos: true };
+    function groupSettings(g) { return { ...SETTINGS_DEFAULT, ...((g && g.settings) || {}) }; }
 
     // Lecture des données du groupe (complète, ou seulement les nouveautés depuis la dernière lecture)
     async function statsLoad(profs, full) {
@@ -3382,11 +3402,13 @@
         teamsList = (await fbDb.collection('teams').where('group', '==', gid).get()).docs.map(d => ({ id: d.id, ...d.data() }))
           .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
         await statsLoad(profs, full);
+        const settings = groupSettings(g);
         const weekStart = stWeekStart(Date.now()), wk = stDayKey(weekStart);
         const users = profs.map(pd => {
           const p = pd.data(), c = statsCache[pd.id];
           const days = stUserDays(p, Object.values(c.sessions), Object.values(c.gps));
           return { code: pd.id, ref: pd.ref, prof: p, num: Number(p.num), pseudo: (p.pseudo || '').slice(0, 20),
+            pubPseudo: settings.pseudos ? (p.pseudo || '').slice(0, 20) : '',   // pseudos masqués : non publiés
             all: stTotals(days, p.age || 21, ''), week: stTotals(days, p.age || 21, wk) };
         }).sort((a, b) => a.num - b.num);
         const teamOf = num => teamsList.find(t => (t.members || []).includes(num));
@@ -3400,7 +3422,7 @@
         });
         if (nUp) await batch.commit();
         // résumés publiés
-        const base = { updatedAt: Date.now(), weekStart: weekStart.getTime() };
+        const base = { updatedAt: Date.now(), weekStart: weekStart.getTime(), settings };
         const groupDoc = { ...base, kind: 'group', name: g.name || '', members: users.length,
           all: stSum(users.map(u => u.all)), week: stSum(users.map(u => u.week)),
           topAll: users.slice().sort((a, b) => stRank(a.all, b.all)).slice(0, TOP_N).map(u => stRow(u, 'all')),
@@ -3438,8 +3460,45 @@
       document.getElementById('teamsTitle').textContent = 'Teams · ' + groupName(curGroup());
       document.getElementById('teamsBody').innerHTML = '<p class="text-xs text-slate-400">Calcul des cumuls du groupe…</p>';
       lucide.createIcons();
-      if (!statsLast || statsLast.gid !== curGroup()) await computeAndPublishStats(false);
+      if (statsLast && statsLast.gid === curGroup()) renderTeamsModal();   // affichage immédiat, puis mise à jour
+      await computeAndPublishStats(false);
       renderTeamsModal();
+    }
+
+    // ----- Fenêtre Paramètres (groupe actif) -----
+    function openSettingsModal() {
+      if (!dbState.teacher) { showToast("Connectez-vous à la base (bouton « Base ») pour régler les paramètres.", 'info'); openDbModal(); return; }
+      const g = dbState.groups.find(x => x.id === curGroup());
+      const st = groupSettings(g);
+      const row = (k, title, txt) => `<label class="flex items-start gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60 cursor-pointer">
+          <input type="checkbox" data-set="${k}" ${st[k] ? 'checked' : ''} class="mt-0.5 w-5 h-5 accent-sky-500">
+          <span><span class="block text-sm font-semibold text-slate-100">${title}</span><span class="block text-[11px] text-slate-400 leading-snug">${txt}</span></span></label>`;
+      document.getElementById('settingsTitle').textContent = 'Paramètres · ' + groupName(curGroup());
+      document.getElementById('settingsBody').innerHTML = `
+        <p class="text-[11px] text-slate-400">Réglages de l'espace utilisateur pour le groupe <b class="text-slate-200">${escHtml(groupName(curGroup()))}</b> (chaque groupe a ses propres réglages).</p>
+        ${row('groupTab', 'Onglet Groupe', 'Cumuls du groupe et TOP 5 dans l\'espace utilisateur.')}
+        ${row('teamTab', 'Onglet Team', 'Cumuls de la Team et liste de ses membres dans l\'espace utilisateur.')}
+        ${row('pseudos', 'Pseudos', 'Case « Pseudo » dans le profil de l\'utilisateur et pseudos affichés dans Groupe et Team. Masqués : « Utilisateur n° » partout, et les pseudos ne sont plus publiés (ils restent visibles pour vous dans la Base).')}
+        <p class="text-[10px] text-slate-500">Les utilisateurs voient le changement à la prochaine ouverture de leur appli, ou en ouvrant l'onglet concerné (une minute au plus).</p>
+        <div class="flex justify-end gap-2">
+          <button onclick="closeSettingsModal()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs">Annuler</button>
+          <button onclick="saveSettings()" class="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-semibold">Enregistrer</button>
+        </div>`;
+      document.getElementById('settingsModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+    function closeSettingsModal() { document.getElementById('settingsModal').classList.add('hidden'); }
+    async function saveSettings() {
+      const g = dbState.groups.find(x => x.id === curGroup()); if (!g) return;
+      const settings = { ...SETTINGS_DEFAULT };
+      document.querySelectorAll('#settingsBody input[data-set]').forEach(c => { settings[c.dataset.set] = c.checked; });
+      try {
+        await fbDb.collection('groups').doc(g.id).update({ settings });
+        g.settings = settings;
+        closeSettingsModal();
+        const r = await computeAndPublishStats(false);   // réglages publiés avec les cumuls
+        showToast(r ? 'Paramètres enregistrés et publiés.' : 'Paramètres enregistrés (publication à la prochaine actualisation).', r ? 'success' : 'info');
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
     }
     function closeTeamsModal() { document.getElementById('teamsModal').classList.add('hidden'); teamsEdit = null; }
     async function refreshTeams() {

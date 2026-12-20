@@ -257,6 +257,7 @@
         document.getElementById('app').insertAdjacentHTML('afterbegin', `<div class="mb-3 text-xs text-amber-100 bg-amber-500/10 border border-amber-500/40 rounded-xl p-3">⏸ <b>Accès en pause</b> : vous pouvez consulter vos sessions et votre suivi, mais plus rien ajouter ni modifier. Contactez votre enseignant pour réactiver votre accès.</div>`);
       }
       document.getElementById('app').classList.remove('hidden');
+      loadCollSettings();   // onglets Groupe / Team et pseudos selon les réglages de l'enseignant
       installTeacherView = teacherView;
       installReady = true;
       if (teacherView) detectTeacher();
@@ -1300,7 +1301,7 @@
         </div>
         ${profileZonesHtml(age, rest, fcMax)}
 
-        <div class="${box}">
+        <div id="pseudoBox" class="${box} ${collSettings.pseudos === false ? 'hidden' : ''}">
           <div class="font-semibold text-sm">Pseudo${info('infoPseudo')}</div>
           ${infoBox('infoPseudo', "Votre pseudo apparaît dans les onglets Groupe et Team, à la place de « Utilisateur n° ». N'indiquez ni votre nom ni votre prénom : la base reste anonyme.")}
           <div class="flex items-center gap-2">
@@ -1719,6 +1720,21 @@
 
     // ===== Groupe et Team : cumuls publiés par l'appli de l'enseignant (pseudos et totaux uniquement) =====
     const collStats = {};          // 'groupe' | 'team' -> { data, at }
+    // Réglages de l'enseignant (publiés avec les cumuls du groupe) : onglets Groupe / Team et pseudos
+    let collSettings = { groupTab: true, teamTab: true, pseudos: true };
+    function applyCollSettings(st) {
+      if (st) collSettings = { groupTab: true, teamTab: true, pseudos: true, ...st };
+      const show = { groupe: collSettings.groupTab !== false, team: collSettings.teamTab !== false };
+      let n = 4;
+      ['groupe', 'team'].forEach(k => { const b = document.querySelector(`[data-view="${k}"]`); if (b) { b.classList.toggle('hidden', !show[k]); if (show[k]) n++; } });
+      const bar = document.querySelector('[data-view="profil"]'); if (bar && bar.parentElement) bar.parentElement.style.gridTemplateColumns = `repeat(${n},minmax(0,1fr))`;
+      if ((currentView === 'groupe' && !show.groupe) || (currentView === 'team' && !show.team)) setView('sessions');
+      const pb = document.getElementById('pseudoBox'); if (pb) pb.classList.toggle('hidden', collSettings.pseudos === false);
+    }
+    async function loadCollSettings() {
+      if (!profile || !profile.groupPub) return;
+      try { const d = await db.collection('stats').doc(profile.groupPub).get(); if (d.exists) { collStats.groupe = { pub: profile.groupPub, data: d.data(), at: Date.now() }; applyCollSettings(d.data().settings); } } catch (e) {}
+    }
     const collPer = { groupe: 'all', team: 'all' };
     async function renderCollective(kind, force) {
       const el = document.getElementById(kind);
@@ -1745,6 +1761,8 @@
         } catch (e) { el.innerHTML = `<p class="text-xs text-rose-300">Lecture impossible : ${esc(e.code || e.message)}</p>`; return; }
       }
       const d = collStats[kind].data;
+      if (d && d.settings) applyCollSettings(d.settings);
+      if (currentView !== kind) return;   // onglet masqué par l'enseignant
       if (!d) { el.innerHTML = '<p class="text-xs text-slate-500">Cumuls pas encore publiés par votre enseignant.</p>'; return; }
       const per = collPer[kind];
       const wk = new Date(d.weekStart || 0), wkCur = new Date(); wkCur.setHours(0, 0, 0, 0); wkCur.setDate(wkCur.getDate() - ((wkCur.getDay() + 6) % 7));
@@ -1757,7 +1775,7 @@
       const me = Number(profile.num);
       const list = rows.map((m, i) => `<div class="flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] ${m.num === me ? 'bg-rose-500/10 border border-rose-500/40' : 'bg-slate-950/40 border border-slate-800'}">
           ${kind === 'groupe' ? `<span class="w-4 text-slate-500 font-mono">${i + 1}</span>` : ''}
-          <span class="flex-1 font-semibold truncate">${esc(m.pseudo || 'Utilisateur n°' + m.num)}${m.num === me ? ' <span class="text-rose-300 font-normal">(vous)</span>' : ''}</span>
+          <span class="flex-1 font-semibold truncate">${esc((m.num === me && collSettings.pseudos !== false && profile.pseudo) || m.pseudo || 'Utilisateur n°' + m.num)}${m.num === me ? ' <span class="text-rose-300 font-normal">(vous)</span>' : ''}</span>
           <span class="w-10 text-right font-mono text-yellow-300">${m.days} j</span><span class="w-16 text-right font-mono">${fmtUnits(m.ap)}</span><span class="w-14 text-right font-mono text-emerald-300">${fmtUnits(m.apmv)}</span></div>`).join('');
       const up = new Date(d.updatedAt || 0);
       el.innerHTML = `
