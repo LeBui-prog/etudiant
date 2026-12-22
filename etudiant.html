@@ -1807,7 +1807,10 @@
 
     function renderSuivi() {
       const el = document.getElementById('suivi');
-      if (!sessions.length) { el.innerHTML = '<p class="text-xs text-slate-500 italic">Aucune session enregistrée pour le moment.</p>'; return; }
+      if (!sessions.length) {   // mode Niveaux : le défi du niveau 1 s'affiche dès le départ
+        el.innerHTML = (levelsMode() ? levelCardHtml(levelState({})) : '') + '<p class="text-xs text-slate-500 italic">Aucune session enregistrée pour le moment.</p>';
+        return;
+      }
       const days = buildDays();
       const keys = Object.keys(days).sort();
       const first = new Date(keys[0] + 'T00:00:00'), last = new Date(keys[keys.length - 1] + 'T00:00:00');
