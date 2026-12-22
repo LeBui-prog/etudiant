@@ -286,9 +286,11 @@
     }
 
     // ===== Opportunités d'activité physique et types d'activité (mêmes listes dans les deux applis) =====
-    const SPORTS_LIST = ['Athlétisme', 'Badminton', 'Basket-ball', 'Course à pied', 'Cyclisme', 'Danse', 'Escalade', 'Fitness / cours collectifs',
-      'Football', 'Gymnastique', 'Handball', 'Marche nordique', 'Musculation', 'Natation', 'Randonnée', 'Rugby', 'Sports de combat',
+    const SPORTS_LIST = ['Athlétisme', 'Badminton', 'Basket-ball', 'Course à pied', 'Cross training', 'Cyclisme', 'Danse', 'Escalade', 'Fitness / cours collectifs',
+      'Football', 'Gymnastique', 'Handball', 'Hyrox', 'Marche nordique', 'Musculation', 'Natation', 'Préparation physique', 'Randonnée', 'Renforcement musculaire', 'Rugby', 'Sports de combat',
       'Tennis', 'Tennis de table', 'Volley-ball', 'Yoga / Pilates'];
+    // Activités de renforcement musculaire (niveau 4 « + Type d'activité physique »)
+    const STRENGTH_ACTS = ['Préparation physique', 'Musculation', 'Cross training', 'Hyrox', 'Renforcement musculaire'];
     const OPPORTUNITIES = [
       { key: 'deplacement', label: 'Déplacement actif', acts: ['Marche', 'Vélo', 'Skate', 'Trottinette mécanique'] },
       { key: 'club', label: 'Pratique encadrée (club)', acts: SPORTS_LIST },
@@ -1723,9 +1725,15 @@
     // ===== Groupe et Team : cumuls publiés par l'appli de l'enseignant (pseudos et totaux uniquement) =====
     const collStats = {};          // 'groupe' | 'team' -> { data, at }
     // Réglages de l'enseignant (publiés avec les cumuls du groupe) : onglets Groupe / Team et pseudos
-    let collSettings = { groupTab: true, teamTab: true, pseudos: true };
+    let collSettings = { groupTab: true, teamTab: true, pseudos: true, levels: false };
+    try { const c = JSON.parse(localStorage.getItem('collSettings') || 'null'); if (c) collSettings = { ...collSettings, ...c }; } catch (e) {}
     function applyCollSettings(st) {
-      if (st) collSettings = { groupTab: true, teamTab: true, pseudos: true, ...st };
+      if (st) {
+        const wasLevels = !!collSettings.levels;
+        collSettings = { groupTab: true, teamTab: true, pseudos: true, levels: false, ...st };
+        try { localStorage.setItem('collSettings', JSON.stringify(collSettings)); } catch (e) {}
+        if (wasLevels !== !!collSettings.levels && currentView === 'suivi') renderSuivi();   // mode Suivi changé par l'enseignant
+      }
       const show = { groupe: collSettings.groupTab !== false, team: collSettings.teamTab !== false };
       let n = 4;
       ['groupe', 'team'].forEach(k => { const b = document.querySelector(`[data-view="${k}"]`); if (b) { b.classList.toggle('hidden', !show[k]); if (show[k]) n++; } });
@@ -1825,7 +1833,20 @@
       const head = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(l => `<div class="text-[10px] text-slate-500 text-center">${l}</div>`).join('')
         + '<div class="text-[10px] text-sky-300 text-center">Sem.</div>';
       // Bouton récapitulatif de la semaine (lundi → dimanche), en bout de ligne
+      const LV = levelsMode() ? levelState(days) : null;
+      if (LV) LV.plays = levelPlays(days);   // niveau en jeu de chaque semaine du calendrier
       const weekBtn = mondayKey => {
+        if (LV) {   // mode Niveaux : niveau validé dans la semaine
+          const lw = weekLevelData(days, new Date(mondayKey + 'T00:00:00'));
+          const c = lw.level ? LV_COL[lw.level] : '#475569';
+          const sel = selectedDay === 'W:' + mondayKey;
+          return `<button onclick="selectDay('W:${mondayKey}')" title="Récapitulatif de la semaine"
+            class="aspect-square rounded-full flex flex-col items-center justify-center hover:brightness-125"
+            style="background:${c}22;border:2px solid ${sel ? '#ffffff' : c}">
+            <span class="text-[8px] leading-none opacity-80" style="color:${c === '#475569' ? '#94a3b8' : c}">Niv.</span>
+            <span class="text-[13px] font-bold leading-none mt-0.5 text-slate-100">${lw.level || '–'}</span>
+          </button>`;
+        }
         const w = weekStats(days, mondayKey, first, last);
         const sel = selectedDay === 'W:' + mondayKey;
         // case ronde (contour bleu, blanc si sélectionnée) pour la distinguer des jours
@@ -1839,6 +1860,7 @@
       const monthsHtml = months.map(m => {
         const offset = (m.days[0].date.getDay() + 6) % 7;
         const dayCells = m.days.map(x => {
+          if (LV) return levelDayCell(x, LV);
           const st = DAY_STATUS[x.status];
           const sel = selectedDay === x.key ? 'ring-2 ring-white' : '';
           const apmv = x.data ? Math.floor(x.data.apmv / 60) : 0;   // minutes entières (32 s → 0')
@@ -1867,9 +1889,143 @@
       }).join('');
 
       el.innerHTML = `
+        ${LV ? levelCardHtml(LV) : ''}
         <div class="space-y-4">${monthsHtml}</div>
         <div id="dayDetail"></div>`;
       renderDayDetail(days);
+    }
+
+    // ===== Mode Niveaux (choisi par l'enseignant) : défis hebdomadaires, du lundi au dimanche =====
+    // 1 Volume : AP de la semaine ≥ 420 min (moins de 18 ans) / 210 min (adulte), répartie librement
+    // 2 + fréquence : chaque jour ≥ 60 / 30 min d'AP
+    // 3 + intensité : chaque jour ≥ 60 / 30 min d'APMV
+    // 4 + type d'activité physique : niveau 3 + renforcement musculaire ≥ 3 / 2 jours
+    // Niveau en jeu = meilleur niveau des semaines précédentes + 1 (le record reste acquis)
+    const LV_COL = { 1: '#8b5a3c', 2: '#cd7f32', 3: '#c0c7d0', 4: '#facc15' };   // chocolat, bronze, argent, or
+    let lvInfoOpen = false;
+    function levelsMode() { return !!collSettings.levels; }
+    function levelRules() {
+      const a = Number(profile && profile.age), child = a > 0 && a < 18;
+      return { child, vol: (child ? 420 : 210) * 60, daily: recoTargetSec(), strDays: child ? 3 : 2 };
+    }
+    function mondayOf(d) { const m = new Date(d); m.setHours(0, 0, 0, 0); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return m; }
+    function weekLevelData(days, monday) {
+      const R = levelRules(), list = [];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(monday); d.setDate(d.getDate() + i);
+        const k = dayKey(d), x = days[k];
+        const str = x ? x.sessions.some(idx => STRENGTH_ACTS.includes((sessions[idx] || {}).activity)) : false;
+        list.push({ key: k, ap: x ? x.totalAp : 0, apmv: x ? x.apmv : 0, str, sess: x ? x.sessions.length : 0, dist: x ? x.distance || 0 : 0 });
+      }
+      const vol = list.reduce((a, x) => a + x.ap, 0), apmv = list.reduce((a, x) => a + x.apmv, 0);
+      const apDays = list.filter(x => x.ap >= R.daily).length, apmvDays = list.filter(x => x.apmv >= R.daily).length;
+      const strN = list.filter(x => x.str).length;
+      const ok1 = vol >= R.vol, ok2 = ok1 && apDays === 7, ok3 = ok2 && apmvDays === 7, ok4 = ok3 && strN >= R.strDays;
+      const end = new Date(monday); end.setDate(end.getDate() + 7);
+      const wSess = sessions.filter(x => x.t0 >= monday.getTime() && x.t0 < end.getTime());
+      const dist = wSess.reduce((a, x) => a + ((gpsTotal(x) || {}).distance || 0), 0);
+      return { R, list, vol, apmv, apDays, apmvDays, strN, nSess: wSess.length, dist, level: ok4 ? 4 : ok3 ? 3 : ok2 ? 2 : ok1 ? 1 : 0 };
+    }
+    // niveau en jeu pour la semaine commençant à « monday », et record (toutes semaines jusqu'à la semaine en cours)
+    function levelState(days, monday) {
+      const keys = Object.keys(days).sort();
+      const cur = mondayOf(new Date()), target = monday || cur;
+      let bestBefore = 0, best = 0;
+      if (keys.length) for (let m = mondayOf(new Date(keys[0] + 'T00:00:00')); m <= cur; m.setDate(m.getDate() + 7)) {
+        const l = weekLevelData(days, m).level;
+        if (m < target) bestBefore = Math.max(bestBefore, l);
+        best = Math.max(best, l);
+      }
+      const W = weekLevelData(days, target);
+      return { play: Math.min(4, bestBefore + 1), best, W, monday: target, R: W.R };
+    }
+    // un jour est-il validé pour le niveau en jeu ? (niveau 1 : pas d'objectif quotidien)
+    function dayOkFor(play, ap, apmv, R) { return play === 1 ? false : play === 2 ? ap >= R.daily : apmv >= R.daily; }
+    function levelPlays(days) {
+      const keys = Object.keys(days).sort(), map = {};
+      if (!keys.length) return map;
+      let best = 0;
+      const cur = mondayOf(new Date());
+      for (let m = mondayOf(new Date(keys[0] + 'T00:00:00')); m <= cur; m.setDate(m.getDate() + 7)) {
+        map[dayKey(m)] = Math.min(4, best + 1);
+        best = Math.max(best, weekLevelData(days, m).level);
+      }
+      return map;
+    }
+    function levelDayCell(x, LV) {
+      const R = LV.R, play = LV.plays[dayKey(mondayOf(x.date))] || LV.play;
+      const ap = x.data ? x.data.totalAp : 0, apmv = x.data ? x.data.apmv : 0;
+      const v = Math.floor((play >= 3 ? apmv : ap) / 60);   // minutes entières affichées selon le niveau en jeu
+      const ok = dayOkFor(play, ap, apmv, R), c = LV_COL[play];
+      const str = play === 4 && x.data && x.data.sessions.some(i => STRENGTH_ACTS.includes((sessions[i] || {}).activity));
+      const sel = selectedDay === x.key ? 'ring-2 ring-white' : '';
+      return `<button onclick="selectDay('${x.key}')"
+          class="relative aspect-square rounded-lg flex flex-col items-center justify-center ${sel} ${ok ? 'text-slate-50' : (v ? 'text-slate-200' : 'text-slate-500')}"
+          style="background:${ok ? c + '40' : 'rgba(15,23,42,.7)'};border:1.5px solid ${ok ? c : '#1e293b'}">
+          ${ok ? '<span class="absolute leading-none text-[9px]" style="top:2px;right:3px">✓</span>' : ''}
+          ${str ? '<span class="absolute leading-none text-[9px]" style="top:2px;left:2px">💪</span>' : ''}
+          <span class="text-[13px] font-bold leading-none mt-1">${x.date.getDate()}</span>
+          <span class="text-[9px] leading-none mt-0.5 whitespace-nowrap" style="opacity:.85">${v}'</span>
+        </button>`;
+    }
+    function levelTexts(play, R) {
+      const m = sec => Math.round(sec / 60);
+      const acts = 'préparation physique, musculation, cross training, Hyrox ou renforcement musculaire';
+      return {
+        1: { title: `Cumuler ${m(R.vol)} min d'AP dans la semaine`, sub: 'Répartis-les comme tu veux sur la semaine.',
+             info: `Le volume d'activité physique recommandé est de ${m(R.vol)} min par semaine. Toutes les intensités comptent, y compris les sessions sans capteur.` },
+        2: { title: `Au moins ${m(R.daily)} min d'AP chaque jour`, sub: 'Le volume ne suffit plus : il faut bouger tous les jours.',
+             info: `Bouger chaque jour plutôt que tout concentrer : au moins ${m(R.daily)} min d'activité physique chaque jour, du lundi au dimanche.` },
+        3: { title: `Au moins ${m(R.daily)} min d'APMV chaque jour`, sub: 'Cette fois, ce sont les minutes modérées à vigoureuses qui comptent.',
+             info: `Seules les minutes d'activité modérée à vigoureuse (APMV) mesurées par le capteur comptent : au moins ${m(R.daily)} min chaque jour. Les sessions sans capteur ou sans FC de repos ne comptent pas ici.` },
+        4: { title: `${m(R.daily)} min d'APMV chaque jour + renforcement musculaire ${R.strDays} jours`, sub: acts.charAt(0).toUpperCase() + acts.slice(1) + '.',
+             info: `En plus de ${m(R.daily)} min d'APMV chaque jour, des activités de renforcement musculaire au moins ${R.strDays} jours dans la semaine (${acts}), choisies comme activité de la session.` }
+      }[play];
+    }
+    function levelProgress(play, W) {
+      const R = W.R, m = sec => Math.round(sec / 60);
+      if (play === 1) return { txt: `${m(W.vol)} / ${m(R.vol)} min`, pct: W.vol / R.vol };
+      if (play === 2) return { txt: `${W.apDays} / 7 jours`, pct: W.apDays / 7 };
+      if (play === 3) return { txt: `${W.apmvDays} / 7 jours`, pct: W.apmvDays / 7 };
+      const s = Math.min(W.strN, R.strDays);
+      return { txt: `${W.apmvDays} / 7 jours · 💪 ${W.strN} / ${R.strDays}`, pct: (W.apmvDays + s) / (7 + R.strDays) };
+    }
+    function levelCardHtml(LV) {
+      const play = LV.play, W = LV.W, c = LV_COL[play], T = levelTexts(play, LV.R);
+      const done = W.level >= play;
+      const P = levelProgress(play, W), pct = Math.min(100, Math.round(P.pct * 100));
+      const top = done ? `Niveau ${play} validé cette semaine 🎉 · record 🏆 ${LV.best}`
+        : `Niveau ${play} en jeu · record 🏆 ${LV.best || '–'}`;
+      const title = done ? (play === 4 ? 'Niveau maximal atteint : maintiens-le chaque semaine !' : `La semaine prochaine, place au niveau ${play + 1} !`) : T.title;
+      return `<div class="mb-3 p-3 rounded-2xl bg-slate-900/70 space-y-2 max-w-lg" style="border:1px solid ${c}88">
+          <div class="flex items-center gap-3">
+            <div class="shrink-0" style="width:44px;height:44px;border-radius:12px;background:${c};color:${play === 1 ? '#fde8d7' : '#0f172a'};font-weight:900;font-size:22px;display:flex;align-items:center;justify-content:center">${play}</div>
+            <div class="flex-1 min-w-0"><div class="text-[11px] text-slate-400">${top}</div>
+              <div class="text-sm font-bold leading-snug">${title}</div></div>
+            <button type="button" onclick="lvInfoOpen=!lvInfoOpen;renderSuivi()" title="Explication du niveau" class="shrink-0 w-7 h-7 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 text-sm">ⓘ</button>
+          </div>
+          ${done ? '' : `<div class="text-[10px] text-slate-400">${T.sub}</div>`}
+          ${lvInfoOpen ? `<div class="text-[11px] text-slate-300 px-2.5 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700">${T.info}</div>` : ''}
+          <div class="flex justify-between text-[11px]"><span class="text-slate-300">${P.txt}</span><span style="color:${c}">${pct} %</span></div>
+          <div style="height:8px;border-radius:99px;background:#1e293b"><div style="height:8px;border-radius:99px;width:${pct}%;background:${c}"></div></div>
+        </div>`;
+    }
+    // récapitulatif d'une semaine adapté au niveau en jeu (+ sessions et distance)
+    function levelRecapHtml(LV, head) {
+      const play = LV.play, W = LV.W, R = LV.R, c = LV_COL[play], m = sec => Math.round(sec / 60);
+      const tile = (l, v, col, big) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg px-1 py-1.5 text-center min-w-0">
+          <div class="text-[10px] leading-tight" style="color:${col}">${l}</div><div class="font-mono font-bold ${big ? 'text-base' : 'text-sm'} leading-tight">${v}</div></div>`;
+      const d = m(R.daily);
+      const main = play === 1 ? `<div class="grid grid-cols-1 gap-2">${tile("Durée totale d'AP", `${minTxt(W.vol)} / ${m(R.vol)} min`, c, true)}</div>`
+        : play === 2 ? `<div class="grid grid-cols-2 gap-2">${tile(`Jours ≥ ${d} min d'AP`, `${W.apDays} / 7`, c, true)}${tile("Durée totale d'AP", minTxt(W.vol), c)}</div>`
+        : play === 3 ? `<div class="grid grid-cols-2 gap-2">${tile(`Jours ≥ ${d} min d'APMV`, `${W.apmvDays} / 7`, c, true)}${tile("Durée d'APMV", minTxt(W.apmv), c)}</div>`
+        : `<div class="grid grid-cols-2 gap-2">${tile(`Jours ≥ ${d} min d'APMV`, `${W.apmvDays} / 7`, c, true)}${tile('💪 Jours renforcement', `${W.strN} / ${R.strDays}`, c, true)}</div>`;
+      return `<div class="mt-2 p-3 rounded-xl border ${head ? 'border-sky-500/40' : 'border-slate-700'} bg-slate-900/60 space-y-2">
+          ${head || ''}
+          <div class="text-[11px] font-semibold" style="color:${c}">Récap de la semaine · niveau ${play} en jeu${W.level ? ` · niveau ${W.level} validé` : ''}</div>
+          ${main}
+          <div class="grid grid-cols-2 gap-2">${tile('Sessions', W.nSess, '#94a3b8')}${tile('📍 Distance', kmTxt(W.dist), '#7dd3fc')}</div>
+        </div>`;
     }
 
     function medalInfo(k) {
@@ -1965,9 +2121,10 @@
       const head = `<div class="flex flex-wrap items-center justify-between gap-2">
             <div class="font-semibold text-sm">Semaine du ${fmt(d0)} au ${fmt(d1)} ${d1.getFullYear()}</div>
           </div>${w.nbDays < 7 ? `<p class="text-[10px] text-slate-500">Semaine incomplète : ${w.nbDays} jour(s) dans la période suivie.</p>` : ''}`;
-      el.innerHTML = summaryPanel(days, dayKeys, sessList, head);
+      el.innerHTML = levelsMode() ? levelRecapHtml(levelState(days, d0), head) : summaryPanel(days, dayKeys, sessList, head);
     }
     function renderOverview(days, el) {
+      if (levelsMode()) { el.innerHTML = levelRecapHtml(levelState(days), ''); return; }
       // tous les jours de la période suivie (comme le calendrier : du premier au dernier jour avec une session)
       const keys = Object.keys(days).sort(), dayKeys = [];
       if (keys.length) {
@@ -1992,6 +2149,14 @@
       box.classList.add('relative', 'pr-10');
       box.insertAdjacentHTML('afterbegin', closeDetailBtn());
     }
+    function levelDayBadge(days, x) {
+      const LV = levelState(days, mondayOf(new Date(selectedDay + 'T00:00:00'))), play = LV.play, c = LV_COL[play];
+      const ok = dayOkFor(play, x.totalAp, x.apmv, LV.R), d = Math.round(LV.R.daily / 60);
+      const txt = play === 1 ? 'Niveau 1 : seul le volume de la semaine compte' : ok ? `✓ Objectif du jour atteint (${d} min ${play === 2 ? "d'AP" : "d'APMV"})`
+        : `Objectif du jour : ${d} min ${play === 2 ? "d'AP" : "d'APMV"}`;
+      return `<div class="bg-slate-950/60 border rounded-lg p-1.5 flex items-center justify-center text-center min-w-0" style="border-color:${c}88">
+          <span class="text-[11px] font-semibold leading-tight" style="color:${c}">${txt}</span></div>`;
+    }
     function renderDayOnly(days, el) {
       const x = days[selectedDay];
       const d = new Date(selectedDay + 'T00:00:00');
@@ -2015,10 +2180,10 @@
         <div class="mt-2 p-3 rounded-xl border border-slate-800 bg-slate-900/60 space-y-3">
           <div class="font-semibold text-sm capitalize">${title}</div>
           <div class="grid gap-2 items-stretch" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr)">
-            <button type="button" onclick="medalInfo('${x.status}')" title="${esc(st.label)}"
+            ${levelsMode() ? levelDayBadge(days, x) : `<button type="button" onclick="medalInfo('${x.status}')" title="${esc(st.label)}"
               class="bg-slate-950/60 border rounded-lg p-1.5 flex items-center justify-center gap-1.5 min-w-0" style="border-color:${st.accent}55">
               ${medalSvg(x.status, 24)}<span class="text-[11px] font-semibold leading-tight text-left" style="color:${st.accent}">${st.name}</span>
-            </button>
+            </button>`}
             <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">
               <div class="text-[10px] text-slate-400">Sessions</div><div class="font-mono font-bold text-sm">${x.sessions.length}</div></div>
             <div class="bg-slate-950/60 border border-slate-800 rounded-lg p-2 text-center">

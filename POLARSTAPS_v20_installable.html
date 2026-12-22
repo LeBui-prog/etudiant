@@ -3535,7 +3535,7 @@
     const stRow = (u, per) => ({ num: u.num, pseudo: u.pubPseudo || '', sessions: u[per].sessions, days: u[per].days, ap: u[per].ap, apmv: u[per].apmv, dist: u[per].dist });
     function newPubId() { return 'p' + newSecretCode(); }
     // Paramètres de l'espace utilisateur, propres à chaque groupe (par défaut : tout affiché)
-    const SETTINGS_DEFAULT = { groupTab: true, teamTab: true, pseudos: true };
+    const SETTINGS_DEFAULT = { groupTab: true, teamTab: true, pseudos: true, levels: false };
     function groupSettings(g) { return { ...SETTINGS_DEFAULT, ...((g && g.settings) || {}) }; }
 
     // Lecture des données du groupe (complète, ou seulement les nouveautés depuis la dernière lecture)
@@ -3705,6 +3705,16 @@
           <span class="text-[11px] text-slate-400">Réglages du groupe</span>
           <select id="settingsGroup" onchange="openSettingsModal(this.value)" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-100">${opts}</select>
         </div>
+        <label class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60 cursor-pointer">
+          <span><span class="block text-sm font-semibold text-slate-100">Mode de l'espace Suivi</span>
+            <span class="block text-[11px] text-slate-400 leading-snug">Classique : médailles et jours actifs. Niveaux : défis hebdomadaires du niveau 1 (chocolat) au niveau 4 (or).</span></span>
+          <span class="shrink-0 flex items-center gap-2 text-[11px]">
+            <input type="checkbox" data-set="levels" ${st.levels ? 'checked' : ''} onchange="paintModeSwitch(this)" class="hidden">
+            <span data-sw="off">Classique</span>
+            <span data-sw="track" style="position:relative;width:44px;height:24px;border-radius:99px;display:inline-block;transition:background .2s"><span data-sw="knob" style="position:absolute;top:2px;width:20px;height:20px;border-radius:99px;background:#fff;transition:left .2s"></span></span>
+            <span data-sw="on">Niveaux</span>
+          </span>
+        </label>
         ${row('groupTab', 'Onglet Groupe', 'Cumuls du groupe et TOP 5 dans l\'espace utilisateur.')}
         ${row('teamTab', 'Onglet Team', 'Cumuls de la Team et liste de ses membres dans l\'espace utilisateur.')}
         ${row('pseudos', 'Pseudos', 'Case « Pseudo » dans le profil de l\'utilisateur et pseudos affichés dans Groupe et Team. Masqués : « Utilisateur n° » partout, et les pseudos ne sont plus publiés (ils restent visibles pour vous dans la page Membres).')}
@@ -3714,6 +3724,15 @@
           <button onclick="saveSettings()" class="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-xs font-semibold">Enregistrer</button>
         </div>`;
       showPage('settings');
+      const sw = document.querySelector('#settingsBody input[data-set="levels"]'); if (sw) paintModeSwitch(sw);
+    }
+    // Interrupteur Classique / Niveaux (mode de l'espace Suivi des utilisateurs)
+    function paintModeSwitch(c) {
+      const box = c.parentElement, on = c.checked, q = k => box.querySelector(`[data-sw="${k}"]`);
+      q('track').style.background = on ? '#facc15' : '#475569';
+      q('knob').style.left = on ? '22px' : '2px';
+      q('off').style.cssText = `color:${on ? '#64748b' : '#e2e8f0'};font-weight:${on ? 400 : 700}`;
+      q('on').style.cssText = `color:${on ? '#facc15' : '#64748b'};font-weight:${on ? 700 : 400}`;
     }
     // Paramètres : connexion à la base de données et adresse de la page utilisateur (GitHub Pages)
     function settingsTopHtml() {
@@ -4151,8 +4170,8 @@
     }
 
     // ===== Opportunités d'activité physique et types d'activité (mêmes listes dans les deux applis) =====
-    const SPORTS_LIST = ['Athlétisme', 'Badminton', 'Basket-ball', 'Course à pied', 'Cyclisme', 'Danse', 'Escalade', 'Fitness / cours collectifs',
-      'Football', 'Gymnastique', 'Handball', 'Marche nordique', 'Musculation', 'Natation', 'Randonnée', 'Rugby', 'Sports de combat',
+    const SPORTS_LIST = ['Athlétisme', 'Badminton', 'Basket-ball', 'Course à pied', 'Cross training', 'Cyclisme', 'Danse', 'Escalade', 'Fitness / cours collectifs',
+      'Football', 'Gymnastique', 'Handball', 'Hyrox', 'Marche nordique', 'Musculation', 'Natation', 'Préparation physique', 'Randonnée', 'Renforcement musculaire', 'Rugby', 'Sports de combat',
       'Tennis', 'Tennis de table', 'Volley-ball', 'Yoga / Pilates'];
     const OPPORTUNITIES = [
       { key: 'deplacement', label: 'Déplacement actif', acts: ['Marche', 'Vélo', 'Skate', 'Trottinette mécanique'] },
