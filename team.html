@@ -54,7 +54,7 @@
 <body>
 <div id="app">
   <div class="bar">
-    <div><h1>STAPS Polar Team <span class="mu">version de test 2</span></h1><div class="mu" id="status"></div></div>
+    <div><h1>STAPS Polar Team <span class="mu">version de test 3</span></h1><div class="mu" id="status"></div></div>
     <div class="tabs"><button id="tabLive" aria-pressed="true" onclick="show('live')">Live</button><button id="tabRes" aria-pressed="false" onclick="show('res')">Bilan du test</button></div>
   </div>
   <div id="warn" class="hidden">Le Bluetooth n'est pas disponible dans ce navigateur. Sur iPad, ouvrez cette page dans l'application <b>Bluefy</b>.</div>
@@ -67,7 +67,7 @@
 <script>
     'use strict';
     // STAPS Polar Team, version de test : rien n'est envoyé à la base, tout reste sur cet appareil.
-    const VERSION = 'test 2', MAX = 4;
+    const VERSION = 'test 3', MAX = 4;
     const PROF_KEY = 'stapspolarteam_profils', REPORT_KEY = 'stapspolarteam_test';
     const ZONES = [
       { name: 'Z1', color: '#94a3b8', label: 'Intensité sédentaire' }, { name: 'Z2', color: '#3b82f6', label: 'Intensité faible' },
@@ -213,7 +213,7 @@
     let view = 'live', connecting = -1, toastTimer = null;
 
     function toast(t) { const el = $('toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 5000); }
-    const newStats = () => ({ total: 0, recv: 0, valid: 0, cuts: 0, back: 0, silences: 0, longest: 0, z: [0, 0, 0, 0, 0] });
+    const newStats = () => ({ total: 0, recv: 0, valid: 0, cuts: 0, back: 0, silences: 0, longest: 0, z: [0, 0, 0, 0, 0], frames: 0, min: 0, max: 0, changes: 0, trace: [] });
     const who = s => s.num ? `Utilisateur n°${s.num}` : `Capteur ${s.sid}`;
     const journal = [];                      // tout ce qui se passe depuis l'ouverture de la page (diagnostic)
     function log(txt) { journal.push({ at: Date.now(), txt }); if (journal.length > 200) journal.shift(); if (run) run.events.push({ at: Math.floor((Date.now() - run.t0) / 1000), txt }); }
@@ -296,6 +296,8 @@
       s.heals = 0;
       if (s.silent) { s.silent = false; endGap(s); log(`${who(s)} : signal revenu`); }
       s.lastFrame = now;
+      const k = s.stats; k.frames++;         // contrôle de la valeur brute, avant tout filtre
+      if (raw != null) { if (s.lastRaw != null && raw !== s.lastRaw) { k.changes++; s.changedAt = now; } if (s.lastRaw == null) s.changedAt = now; s.lastRaw = raw; k.min = k.min ? Math.min(k.min, raw) : raw; k.max = Math.max(k.max, raw); }
       if (raw != null) { s.recentHr.push({ t: now, hr: raw }); if (s.recentHr.length > 40) s.recentHr.shift(); }
       s.current = (isWorn(s) === false || wornPending(s)) ? null : raw;
       renderSoon();
@@ -395,7 +397,7 @@
       if (!slots.some(Boolean)) releaseAwake();
       show('res');
     }
-    const snapshot = s => ({ who: who(s), sid: s.sid, thresholds: s.rest > 0, ...JSON.parse(JSON.stringify(s.stats)) });
+    const snapshot = s => ({ who: who(s), sid: s.sid, skin: !s.skin || !s.skin.requestedAt ? 'canal non démarré' : !s.skin.started ? 'aucune pulsation reçue' : `dernière pulsation il y a ${Math.round((Date.now() - s.skin.at) / 1000)} s, contact ${s.skin.contact ? 'oui' : 'non'}`, thresholds: s.rest > 0, ...JSON.parse(JSON.stringify(s.stats)) });
     function saveReport(end) {
       if (!run) return;
       report = { version: VERSION, t0: run.t0, sec: run.sec, running: !end, events: run.events.slice(-300), paused: run.paused, pauses: run.pauses, noLock: run.noLock,
@@ -414,6 +416,10 @@
           s.current = null;
           if (!s.silent && hole < 4000) { s.silent = true; if (!s.gapAt) { s.gapAt = s.lastFrame; s.gapInRun = !!run; } if (run) s.stats.silences++; log(`${who(s)} : plus de signal (toujours connecté)`); }
           if (s.silent && connecting < 0 && now - s.lastFrame > 7000 && now - (s.healAt || 0) > 8000) heal(s);
+        } else if (connecting < 0 && s.skin && s.skin.started && s.skin.data && now - s.skin.at > 10000 && now - (s.skinHealAt || 0) > 30000) {
+          s.skinHealAt = now;                // mesures reçues mais contact avec la peau muet : son écoute est relancée aussi
+          const d = s.skin.data; log(`${who(s)} : écoute du contact relancée`);
+          oneAtATime(() => withTimeout((async () => { try { await d.stopNotifications(); } catch (e) {} await d.startNotifications(); })(), 6000)).catch(() => {});
         }
       });
       if (run) {
@@ -424,6 +430,7 @@
           slots.forEach(s => {
             if (!s) return;
             const k = s.stats; k.total += n;
+            if (Math.floor(sec / 10) > Math.floor((sec - n) / 10)) k.trace.push(now - s.lastFrame < 3000 && s.lastRaw != null ? (s.current ? String(s.lastRaw) : `(${s.lastRaw})`) : '--');
             const heard = s.state === 'on' && now - s.lastFrame < 3000;
             if (heard) k.recv += seen;
             if (heard && s.current) { k.valid += seen; const t = thresholds(s.age, s.rest).t; if (t) k.z[zoneIndex(t, s.current)] += seen; }
@@ -490,6 +497,7 @@
         <div class="cards">${R.sensors.map(s => `<div class="card"><b>${esc(s.who)}</b> <span class="mu">${esc(s.sid)}</span>
           ${s.thresholds ? `<div class="zb">${s.z.map((v, i) => `<div style="width:${s.valid ? v / s.valid * 100 : 0}%;background:${ZONES[i].color}"></div>`).join('')}</div>` : ''}
           <table><tr><td>Signal reçu</td><td>${pct(s.recv, s.total)}</td></tr><tr><td>FC exploitable</td><td>${pct(s.valid, s.total)}</td></tr>
+          <tr><td>FC mini / maxi</td><td>${s.min || '--'} / ${s.max || '--'}</td></tr>
           <tr><td>Coupures / reconnexions</td><td>${s.cuts} / ${s.back}</td></tr><tr><td>Pertes de signal sans coupure</td><td>${s.silences}</td></tr>
           <tr><td>Plus longue interruption</td><td>${s.longest ? fmt(s.longest) : 'aucune'}</td></tr>${s.thresholds ? `<tr><td>APMV</td><td>${fmt(s.z[2] + s.z[3] + s.z[4])}</td></tr>` : ''}</table></div>`).join('')}</div>
         <h2>Journal</h2><ul class="log">${R.events.map(e => `<li>${fmt(e.at)} : ${esc(e.txt)}</li>`).join('')}</ul>${journalHtml()}`;
@@ -501,7 +509,7 @@
       if (!R) return [`STAPS Polar Team (${VERSION})`, ...D, `Navigateur : ${navigator.userAgent}`].join('\n');
       return [`STAPS Polar Team (${R.version}), ${new Date(R.t0).toLocaleString('fr-FR')}, durée ${fmt(R.sec)}${R.interrupted ? ', interrompu' : ''}`,
         `Écran non maintenu : ${fmt(R.noLock)} (mode : ${R.awake || 'aucun'}) ; page suspendue : ${R.pauses} fois, ${fmt(R.paused)}`,
-        ...R.sensors.map(s => `${s.who} (${s.sid}) : signal ${pct(s.recv, s.total)}, FC exploitable ${pct(s.valid, s.total)}, coupures ${s.cuts}, reconnexions ${s.back}, pertes sans coupure ${s.silences}, plus longue interruption ${fmt(s.longest)}`),
+        ...R.sensors.map(s => `${s.who} (${s.sid}) : signal ${pct(s.recv, s.total)}, FC exploitable ${pct(s.valid, s.total)}, coupures ${s.cuts}, reconnexions ${s.back}, pertes sans coupure ${s.silences}, plus longue interruption ${fmt(s.longest)}\n   FC brute ${s.min}-${s.max}, ${s.changes} changements, ${(s.frames / Math.max(1, s.total)).toFixed(1)} mesure/s ; contact : ${s.skin}\n   toutes les 10 s : ${s.trace.join(' ')}`),
         'Journal :', ...R.events.map(e => `${fmt(e.at)} ${e.txt}`), ...D, `Navigateur : ${R.ua}`].join('\n');
     }
     async function copyReport() {
