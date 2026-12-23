@@ -2608,21 +2608,32 @@
         const tr = document.createElement('tr');
         tr.className = 'border-b border-slate-800/60';
         tr.innerHTML = `
-          <td class="p-1.5"><input type="number" min="1" value="${p.defaultNum || i + 1}" data-f="num" class="${inputCls}"></td>
+          <td class="p-1.5"><input type="number" min="1" value="${p.defaultNum || i + 1}" data-f="num" onchange="refreshImportOpps()" class="${inputCls}"></td>
           <td class="p-1.5"><input type="text" value="${p.name.replace(/"/g, '&quot;')}" data-f="name" class="${inputCls}"><div class="text-[10px] text-slate-500 mt-0.5">${p.samples.length} mesures${p.hrSit ? ' · repos Polar : ' + p.hrSit : ''}${p.sourceInfo ? ' · ' + p.sourceInfo : ''}</div></td>
           <td class="p-1.5"><input type="number" min="3" max="99" value="${p.ageSuggested || 21}" data-f="age" class="${inputCls}"></td>
           <td class="p-1.5"><input type="number" min="30" max="150" value="${p.restSuggested}" placeholder="--" data-f="rest" class="${inputCls}">${prof ? `<div class="text-[10px] text-emerald-400 mt-0.5">profil${prof.fcMaxMeasured > 0 ? ' · FC max ' + prof.fcMaxMeasured : ''}</div>` : ''}</td>
-          <td class="p-1.5"><div class="flex flex-wrap gap-1">${oppSelectorsHtml('imp' + i, p.opportunity || '', p.activity || '', {})}</div></td>
+          <td class="p-1.5"><div id="impOppBox${i}" class="flex flex-wrap gap-1">${oppSelectorsHtml('imp' + i, p.opportunity || '', p.activity || '', {}, [p.defaultNum || i + 1])}</div></td>
         `;
         tbody.appendChild(tr);
       });
       // Même opportunité / activité pour toutes les séances (ex. un cours)
       document.getElementById('importOppAll').innerHTML = pendingImports.length > 1
-        ? `<span class="text-[11px] text-slate-300">Pour toutes les séances :</span>${oppSelectorsHtml('impAll', '', '', {})}
+        ? `<span class="text-[11px] text-slate-300">Pour toutes les séances :</span><span id="impOppAllBox" class="inline-flex flex-wrap gap-1">${oppSelectorsHtml('impAll', '', '', {}, pendingImports.map((p, i) => p.defaultNum || i + 1))}</span>
            <button onclick="applyOppToAll()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold">Appliquer à toutes</button>`
         : '';
       document.getElementById('importOppAll').classList.toggle('hidden', pendingImports.length <= 1);
       document.getElementById('importCsvModal').classList.remove('hidden');
+    }
+    // N° d'utilisateur corrigé à l'import : les opportunités proposées suivent le statut du nouvel utilisateur
+    function refreshImportOpps() {
+      const nums = [...document.querySelectorAll('#importRows [data-f="num"]')].map((x, i) => parseInt(x.value, 10) || i + 1);
+      const redo = (id, box, n) => {
+        if (!box || !document.getElementById(id + '_opp')) return;
+        const v = readOpp(id), ok = oppsForProfiles(n.map(k => dbState.profiles[k])).some(o => o.key === v.opportunity);
+        box.innerHTML = oppSelectorsHtml(id, ok ? v.opportunity : '', ok ? v.activity : '', {}, n);
+      };
+      nums.forEach((n, i) => redo('imp' + i, document.getElementById('impOppBox' + i), [n]));
+      redo('impAll', document.getElementById('impOppAllBox'), nums);
     }
     function applyOppToAll() {
       const v = readOpp('impAll');
@@ -3389,13 +3400,14 @@
       const data = {
         num: Number(num),
         sensorId: sensorForNum(num),
-        age: old ? old.age : 21,
+        age: DEFAULT_AGES[groupStatus(curGroup())],   // nouvelle personne : âge par défaut du statut
         fcRest: 0,
         fcMaxMeasured: 0,
         active: true,
         paused: false,
         group: curGroup(),
         groupName: groupName(curGroup()),
+        status: groupStatus(curGroup()),   // statut du groupe, modifiable ensuite
         createdAt: Date.now()
       };
       await fbDb.collection('profiles').doc(code).set(data);
@@ -3487,6 +3499,7 @@
           <td class="p-1.5 font-mono font-bold text-slate-200">N° ${num}${p && p.pseudo ? `<div class="font-sans font-normal text-[10px] text-sky-300 whitespace-nowrap" title="Pseudo choisi par l'utilisateur">${escHtml(p.pseudo)} <button onclick="clearPseudo(${num})" class="text-slate-500 hover:text-rose-300" title="Effacer ce pseudo">✕</button></div>` : ''}</td>
           <td class="p-1.5 font-mono text-amber-400">${escHtml(id)}</td>
           <td class="p-1.5"><input type="number" min="3" max="99" value="${p ? p.age : ''}" ${p ? '' : 'disabled'} onchange="saveProfileAge(${num}, this.value)" class="${inp} w-16 p-1"></td>
+          <td class="p-1.5"><select ${p ? '' : 'disabled'} onchange="saveProfileStatus(${num}, this.value)" class="${inp} p-1" title="Statut de cet utilisateur">${p ? statusOptionsHtml(statusOf(p).key) : '<option>--</option>'}</select></td>
           <td class="p-1.5 font-mono text-[11px] text-slate-300">${p ? `${profRest(p) || '--'}${p.fcRestProtocol > 0 ? ' <span class="text-emerald-400" title="FC de repos mesurée avec le protocole, conditions respectées">protocole</span>' : (p.fcRest > 0 ? ' <span class="text-amber-300" title="FC de repos signalée, ou mesurée sans respect des conditions du protocole">signalée</span>' : '')} / ${p.fcMaxMeasured > 0 ? p.fcMaxMeasured + ' <span class="text-emerald-400">mes.</span>' : calcFcMaxGellish(p.age || 21)}` : ''}</td>
           <td class="p-1.5 text-[11px] ${p ? (p.paused ? 'text-amber-300' : 'text-emerald-400') : 'text-slate-500'}">${p ? (p.paused ? '⏸ En pause' : 'QR actif') : 'Pas de QR'}</td>
           <td class="p-1.5 text-right whitespace-nowrap">
@@ -3514,8 +3527,8 @@
           </div>
           <div class="max-h-[65vh] overflow-y-auto rounded-lg border border-slate-800">
             <table class="w-full text-xs"><thead class="bg-slate-900 text-[10px] uppercase text-slate-500 text-left sticky top-0">
-              <tr><th class="p-1.5">N°</th><th class="p-1.5">Capteur</th><th class="p-1.5">Âge</th><th class="p-1.5">FC repos / max</th><th class="p-1.5">État</th><th class="p-1.5"></th></tr>
-            </thead><tbody>${rows || '<tr><td colspan="6" class="p-2 text-slate-500 italic">Table d\'association vide (Paramètres).</td></tr>'}</tbody></table>
+              <tr><th class="p-1.5">N°</th><th class="p-1.5">Capteur</th><th class="p-1.5">Âge</th><th class="p-1.5">Statut</th><th class="p-1.5">FC repos / max</th><th class="p-1.5">État</th><th class="p-1.5"></th></tr>
+            </thead><tbody>${rows || '<tr><td colspan="7" class="p-2 text-slate-500 italic">Table d\'association vide (Paramètres).</td></tr>'}</tbody></table>
           </div>
         </div>
 
@@ -3624,8 +3637,52 @@
           <button onclick="openGroupAction('delete')" class="${btn} bg-slate-800 hover:bg-rose-900/50 text-rose-300">Supprimer…</button>
           <label class="ml-auto inline-flex items-center gap-1 text-[11px] text-slate-400"><input type="checkbox" ${dbState.hidePaused ? 'checked' : ''} onchange="dbState.hidePaused = this.checked; renderDbModal()" class="accent-sky-500"> masquer les groupes en pause</label>
           <span class="w-full text-[10px] text-slate-500">Les capteurs appairés, les QR, les sessions et les bilans enregistrés concernent le groupe actif.</span>
+          <span class="w-full flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2">
+            <span class="text-[11px] font-semibold text-sky-200">Statut du groupe</span>
+            <select id="groupStatusSel" class="bg-slate-950 border border-sky-500/50 rounded-lg py-1.5 text-xs text-slate-100" title="Statut des utilisateurs : il détermine les opportunités d'activité physique proposées">${statusOptionsHtml(groupStatus(g))}</select>
+            <button onclick="applyGroupStatus(document.getElementById('groupStatusSel').value)" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Appliquer au groupe</button>
+          </span>
         </div>`;
     }
+
+    // ===== Statut (étudiant, collégien…) : celui du groupe, modifiable pour un utilisateur particulier =====
+    // Âge donné à un nouvel utilisateur selon son statut (à corriger ensuite dans Membres ou « Mon profil »)
+    const DEFAULT_AGES = { ecolier: 8, collegien: 12, lyceen: 15, etudiant: 18, actif: 30 };
+    function groupStatus(id) { return statusOf(dbState.groups.find(x => x.id === id)).key; }
+    function statusOptionsHtml(k) { return STATUSES.map(s => `<option value="${s.key}" ${s.key === k ? 'selected' : ''}>${s.label}</option>`).join(''); }
+    async function applyGroupStatus(key) {
+      const gid = curGroup(), g = dbState.groups.find(x => x.id === gid), st = STATUSES.find(s => s.key === key);
+      if (!g || !st) return;
+      const before = groupStatus(gid);
+      try {
+        // profils relus dans la base : un statut changé entre-temps par l'utilisateur n'est pas écrasé
+        const snap = await fbDb.collection('profiles').where('group', '==', gid).get();
+        const act = snap.docs.filter(d => d.data().active), todo = act.filter(d => statusOf(d.data()).key === before);
+        const others = act.filter(d => ![before, key].includes(statusOf(d.data()).key)).length;
+        // âges jamais renseignés (21 = ancien âge par défaut, ou celui du statut précédent) : corrigés seulement si l'enseignant l'accepte
+        const newAge = DEFAULT_AGES[key], still = key === before ? [] : todo.filter(d => [21, DEFAULT_AGES[before]].includes(d.data().age) && d.data().age !== newAge);
+        const fixAge = new Set(still.length && confirm(`${still.length} utilisateur(s) ont encore un âge par défaut (${[...new Set(still.map(d => d.data().age))].join(' ou ')} ans).\n\nOK : passer leur âge à ${newAge} ans.\nAnnuler : garder leur âge. Le statut est appliqué dans les deux cas.`) ? still.map(d => d.id) : []);
+        const batch = fbDb.batch(), stamp = Date.now();
+        batch.update(fbDb.collection('groups').doc(gid), { status: key });
+        todo.forEach(d => batch.update(d.ref, fixAge.has(d.id) ? { status: key, age: newAge, updatedAt: stamp } : { status: key, updatedAt: stamp }));
+        await batch.commit();
+        g.status = key;
+        const codes = new Set(todo.map(d => d.id));
+        act.forEach(d => Object.values(dbState.profiles).concat(dbState.allProfiles).forEach(x => { if (x.code === d.id) { x.status = codes.has(d.id) ? key : d.data().status; if (fixAge.has(d.id)) x.age = newAge; } }));
+        renderDbModal();
+        showToast(`Statut « ${st.label} » appliqué au groupe « ${escHtml(g.name)} »${others ? ` ; ${others} utilisateur(s) gardent leur statut particulier` : ''}.`, 'success', 6000);
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
+    }
+    async function saveProfileStatus(num, key) {
+      const p = dbState.profiles[num]; if (!p) return;
+      try {
+        await fbDb.collection('profiles').doc(p.code).update({ status: key, updatedAt: Date.now() });
+        p.status = key;
+        showToast(`Statut du n°${num} : ${statusOf(p).label}.`, 'success');
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
+      renderDbModal();
+    }
+
     // ===== Émulation collective : cumuls du Groupe et des Teams =====
     // L'appli enseignant calcule les cumuls (mêmes règles que « Mon suivi ») et publie des résumés anonymes
     // (pseudos et totaux, ni codes ni sessions) dans « stats/{id aléatoire} », lus par les utilisateurs.
@@ -4372,8 +4429,26 @@
       { key: 'deplacement', label: 'Déplacement actif', acts: ['Marche', 'Vélo', 'Skate', 'Trottinette mécanique'] },
       { key: 'club', label: 'Pratique encadrée (club)', acts: SPORTS_LIST },
       { key: 'autonome', label: 'Pratique autonome', acts: SPORTS_LIST },
-      { key: 'quotidien', label: 'Vie quotidienne', acts: ['Travaux ménagers', 'Bricolage', 'Jardinage / travaux paysagers'] }
+      { key: 'quotidien', label: 'Vie quotidienne', acts: ['Travaux ménagers', 'Bricolage', 'Jardinage / travaux paysagers'] },
+      { key: 'suaps', label: 'SUAPS', acts: SPORTS_LIST },
+      { key: 'asurca', label: 'AS URCA', acts: SPORTS_LIST },
+      { key: 'eps', label: 'EPS', acts: SPORTS_LIST },
+      { key: 'unss', label: 'Association Sportive (UNSS)', acts: SPORTS_LIST },
+      { key: 'usep', label: 'USEP', acts: SPORTS_LIST },
+      { key: 'apq', label: 'APQ (activité physique quotidienne)', acts: ['Marche', 'Jeux de course', 'Jeux de ballon', 'Corde à sauter', 'Parcours de motricité', 'Danse'] }
     ];
+    // Statut de l'utilisateur (« Mon profil ») : il détermine les opportunités proposées. Sans statut : étudiant.
+    const OPP_BASE = ['deplacement', 'club', 'autonome', 'quotidien'];
+    const STATUSES = [
+      { key: 'etudiant', label: 'Étudiant', opps: [...OPP_BASE, 'suaps', 'asurca'] },
+      { key: 'ecolier', label: 'Écolier', opps: [...OPP_BASE, 'apq', 'eps', 'usep'] },
+      { key: 'collegien', label: 'Collégien', opps: [...OPP_BASE, 'eps', 'unss'] },
+      { key: 'lyceen', label: 'Lycéen', opps: [...OPP_BASE, 'eps', 'unss'] },
+      { key: 'actif', label: 'Vie active', opps: [...OPP_BASE, 'suaps'] }
+    ];
+    function statusOf(p) { return STATUSES.find(s => s.key === (p && p.status)) || STATUSES[0]; }
+    // Opportunités communes à tous les profils donnés (un seul profil : celles de son statut)
+    function oppsForProfiles(list) { const l = (list && list.length ? list : [null]).map(p => statusOf(p).opps); return OPPORTUNITIES.filter(o => l.every(k => k.includes(o.key))); }
     function oppEsc(v) { return (typeof esc === 'function' ? esc : escHtml)(v); }
     function oppLabel(k) { const o = OPPORTUNITIES.find(x => x.key === k); return o ? o.label : ''; }
     // Texte court « Opportunité · Activité » (vide si rien n'est renseigné)
@@ -4399,12 +4474,14 @@
         + '<option value="__other__">+ Autre (ajouter)…</option>';
     }
     // Deux menus liés : opportunité, puis activité (dépend de l'opportunité) ; « Autre » ouvre un champ de saisie
-    function oppSelectorsHtml(id, opp, act, extra) {
+    // nums : n° du ou des utilisateurs concernés ; seules les opportunités de leur statut (communes à tous) sont proposées
+    function oppSelectorsHtml(id, opp, act, extra, nums) {
+      const allowed = oppsForProfiles((nums || []).map(n => dbState.profiles[n]));
       oppExtra[id] = extra || {};
       const sel = 'bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-polar-500 disabled:opacity-40';
       return `<select id="${id}_opp" onchange="oppChanged('${id}')" class="${sel}" title="Opportunité d'activité physique">
           <option value="">Opportunité d'AP…</option>
-          ${OPPORTUNITIES.map(o => `<option value="${o.key}" ${o.key === opp ? 'selected' : ''}>${o.label}</option>`).join('')}
+          ${OPPORTUNITIES.filter(o => o.key === opp || allowed.includes(o)).map(o => `<option value="${o.key}" ${o.key === opp ? 'selected' : ''}>${o.label}</option>`).join('')}
         </select>
         <select id="${id}_act" onchange="actChanged('${id}')" class="${sel}" title="Type d'activité" ${opp ? '' : 'disabled'}>${actOptionsHtml(id, opp, act)}</select>
         <input id="${id}_other" type="text" maxlength="40" placeholder="Nouvelle activité" class="${sel} hidden w-40">`;
@@ -4612,7 +4689,7 @@
       const same = dbState.sessionsCache.filter(x => Number(x.num) === Number(r.num));
       document.getElementById('oppProfBody').innerHTML = `
         <div class="font-bold text-sm text-slate-100">Utilisateur n°${r.num} · ${escHtml(sessionSummaryText(r))}</div>
-        <div class="flex flex-wrap items-center gap-2">${oppSelectorsHtml('prof', r.opportunity || '', r.activity || '', customActsFrom(same))}</div>
+        <div class="flex flex-wrap items-center gap-2">${oppSelectorsHtml('prof', r.opportunity || '', r.activity || '', customActsFrom(same), [r.num])}</div>
         <p id="oppProfErr" class="text-[11px] text-rose-300"></p>
         <div class="flex justify-end gap-2">
           <button onclick="document.getElementById('oppProfModal').classList.add('hidden')" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs">Annuler</button>
