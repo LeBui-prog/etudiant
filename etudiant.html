@@ -295,8 +295,26 @@
       { key: 'deplacement', label: 'Déplacement actif', acts: ['Marche', 'Vélo', 'Skate', 'Trottinette mécanique'] },
       { key: 'club', label: 'Pratique encadrée (club)', acts: SPORTS_LIST },
       { key: 'autonome', label: 'Pratique autonome', acts: SPORTS_LIST },
-      { key: 'quotidien', label: 'Vie quotidienne', acts: ['Travaux ménagers', 'Bricolage', 'Jardinage / travaux paysagers'] }
+      { key: 'quotidien', label: 'Vie quotidienne', acts: ['Travaux ménagers', 'Bricolage', 'Jardinage / travaux paysagers'] },
+      { key: 'suaps', label: 'SUAPS', acts: SPORTS_LIST },
+      { key: 'asurca', label: 'AS URCA', acts: SPORTS_LIST },
+      { key: 'eps', label: 'EPS', acts: SPORTS_LIST },
+      { key: 'unss', label: 'Association Sportive (UNSS)', acts: SPORTS_LIST },
+      { key: 'usep', label: 'USEP', acts: SPORTS_LIST },
+      { key: 'apq', label: 'APQ (activité physique quotidienne)', acts: ['Marche', 'Jeux de course', 'Jeux de ballon', 'Corde à sauter', 'Parcours de motricité', 'Danse'] }
     ];
+    // Statut de l'utilisateur (« Mon profil ») : il détermine les opportunités proposées. Sans statut : étudiant.
+    const OPP_BASE = ['deplacement', 'club', 'autonome', 'quotidien'];
+    const STATUSES = [
+      { key: 'etudiant', label: 'Étudiant', opps: [...OPP_BASE, 'suaps', 'asurca'] },
+      { key: 'ecolier', label: 'Écolier', opps: [...OPP_BASE, 'apq', 'eps', 'usep'] },
+      { key: 'collegien', label: 'Collégien', opps: [...OPP_BASE, 'eps', 'unss'] },
+      { key: 'lyceen', label: 'Lycéen', opps: [...OPP_BASE, 'eps', 'unss'] },
+      { key: 'actif', label: 'Vie active', opps: [...OPP_BASE, 'suaps'] }
+    ];
+    function statusOf(p) { return STATUSES.find(s => s.key === (p && p.status)) || STATUSES[0]; }
+    // Opportunités communes à tous les profils donnés (un seul profil : celles de son statut)
+    function oppsForProfiles(list) { const l = (list && list.length ? list : [null]).map(p => statusOf(p).opps); return OPPORTUNITIES.filter(o => l.every(k => k.includes(o.key))); }
     function oppEsc(v) { return (typeof esc === 'function' ? esc : escHtml)(v); }
     function oppLabel(k) { const o = OPPORTUNITIES.find(x => x.key === k); return o ? o.label : ''; }
     // Texte court « Opportunité · Activité » (vide si rien n'est renseigné)
@@ -323,11 +341,12 @@
     }
     // Deux menus liés : opportunité, puis activité (dépend de l'opportunité) ; « Autre » ouvre un champ de saisie
     function oppSelectorsHtml(id, opp, act, extra) {
+      const allowed = oppsForProfiles([profile]);   // selon le statut ; l'opportunité déjà enregistrée d'une session reste affichée
       oppExtra[id] = extra || {};
       const sel = 'bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-polar-500 disabled:opacity-40';
       return `<select id="${id}_opp" onchange="oppChanged('${id}')" class="${sel}" title="Opportunité d'activité physique">
           <option value="">Opportunité d'AP…</option>
-          ${OPPORTUNITIES.map(o => `<option value="${o.key}" ${o.key === opp ? 'selected' : ''}>${o.label}</option>`).join('')}
+          ${OPPORTUNITIES.filter(o => o.key === opp || allowed.includes(o)).map(o => `<option value="${o.key}" ${o.key === opp ? 'selected' : ''}>${o.label}</option>`).join('')}
         </select>
         <select id="${id}_act" onchange="actChanged('${id}')" class="${sel}" title="Type d'activité" ${opp ? '' : 'disabled'}>${actOptionsHtml(id, opp, act)}</select>
         <input id="${id}_other" type="text" maxlength="40" placeholder="Nouvelle activité" class="${sel} hidden w-40">`;
@@ -1318,6 +1337,14 @@
             <input id="pfPseudo" type="text" maxlength="20" value="${esc(profile.pseudo || '')}" placeholder="ex. Lynx" class="${inp} w-40 font-sans">
             <button onclick="saveProfil({ pseudo: document.getElementById('pfPseudo').value })" class="${btn} bg-slate-800 hover:bg-slate-700 border border-slate-700">Enregistrer</button>
           </div>
+        </div>
+
+        <div class="${box}">
+          <div class="font-semibold text-sm">Statut${info('infoStatus')}</div>
+          ${infoBox('infoStatus', "Le statut détermine les opportunités d'activité physique proposées quand vous enregistrez une session. Les sessions déjà enregistrées ne changent pas.")}
+          <select id="pfStatut" onchange="saveProfil({ status: this.value }).then(ok => { if (!ok) this.value = statusOf(profile).key; })" class="${inp} w-40 font-sans" title="Statut">
+            ${STATUSES.map(s => `<option value="${s.key}" ${s === statusOf(profile) ? 'selected' : ''}>${s.label}</option>`).join('')}
+          </select>
         </div>
 
         <div class="${box}">
