@@ -587,11 +587,6 @@
       { name: 'Z5', color: '#f43f5e' }
     ];
 
-    const STUDENT_COLORS = [
-      '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6',
-      '#06b6d4', '#f97316', '#14b8a6', '#a855f7', '#6366f1'
-    ];
-
     const DEFAULT_MAPPINGS = {
       '0D22EC34': 2,
       '0D23C134': 3,
@@ -1020,6 +1015,34 @@
       }
     }
 
+    // Pastille des cartes : pleine = FC reçue, contour seul = connecté sans FC (blanc : la couleur d'aucun seuil d'intensité)
+    function sensorHasHr(st) { return !!(st.imported || st.currentHr); }
+    function sensorDotTitle(st) { return sensorHasHr(st) ? 'Capteur connecté, FC reçue' : 'Capteur connecté, aucune FC reçue'; }
+    function refreshSensorDots() {
+      state.students.forEach(st => {
+        const el = document.getElementById('card_dot_' + st.id); if (!el) return;
+        const bg = sensorHasHr(st) ? '#f8fafc' : 'transparent';
+        if (el.dataset.bg !== bg) { el.dataset.bg = bg; el.style.backgroundColor = bg; el.title = sensorDotTitle(st); }
+      });
+    }
+
+    // Veille bloquée tant qu'un capteur est connecté (au Mac, ou reçu d'un iPad / téléphone) ou qu'une session est en cours
+    let screenLock = null, screenLockBusy = false;
+    async function updateScreenLock() {
+      if (screenLockBusy || !('wakeLock' in navigator)) return;
+      const want = state.sessionPhase === 'MAIN_SESSION' || state.students.concat(state.liveBackup || []).some(s => !s.imported && s.characteristic);
+      screenLockBusy = true;
+      try {
+        if (want && !screenLock && document.visibilityState === 'visible') {
+          const l = await navigator.wakeLock.request('screen');
+          screenLock = l; l.addEventListener('release', () => { if (screenLock === l) screenLock = null; });
+        } else if (!want && screenLock) { const l = screenLock; screenLock = null; await l.release(); }
+      } catch (e) { console.warn('Veille non bloquée', e); }
+      finally { screenLockBusy = false; }
+    }
+    setInterval(updateScreenLock, 2000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updateScreenLock(); });
+
     function renderStudentsGrid() {
       const grid = document.getElementById('studentsGrid');
       const countEl = document.getElementById('connectedCount');
@@ -1042,7 +1065,6 @@
       const sorted = [...state.students].sort((a, b) => a.studentNumber - b.studentNumber);
 
       sorted.forEach((student, index) => {
-        const color = STUDENT_COLORS[index % STUDENT_COLORS.length];
         const isActive = student.id === state.activeStudentId;
 
         const card = document.createElement('div');
@@ -1059,7 +1081,7 @@
 
         card.innerHTML = `
           <div class="flex items-center space-x-3 overflow-hidden">
-            <div class="w-3 h-3 rounded-full shrink-0" style="background-color: ${color}"></div>
+            <div id="card_dot_${student.id}" class="w-3 h-3 rounded-full shrink-0" style="box-sizing:border-box;border:2px solid #f8fafc;background-color:${sensorHasHr(student) ? '#f8fafc' : 'transparent'}" title="${sensorDotTitle(student)}"></div>
             <div class="overflow-hidden">
               <div class="flex items-center space-x-2">
                 <span class="font-mono font-bold text-xs bg-polar-600/20 text-polar-400 px-1.5 py-0.5 rounded border border-polar-500/30">N° ${student.studentNumber}</span>
@@ -1490,7 +1512,7 @@
       const id = document.getElementById('editStudentTargetId').value;
       const f = rawFrames[id];
       const st = state.students.concat(state.liveBackup || []).find(x => x.id === id);
-      if (!f || !st || !st.characteristic) { el.innerHTML = 'Capteur : <b>aucun signal reçu</b>'; return; }
+      if (!f || !st || !st.characteristic) { el.innerHTML = 'Capteur : <b>aucun signal reçu</b>' + (st && st.btDevice ? (st.heals ? ', relance automatique en cours' : ', attente de la première mesure') + '. Il doit être porté, LED latérale <b>bleue</b> à l\'allumage.' : ''); return; }
       const w = isWorn(st);
       const k = st.skin || {};
       const exBtn = document.getElementById('excludeSensorBtn');
@@ -1642,6 +1664,42 @@
         updateLiveChart();
       }
     }
+
+    // ===== Capteur muet ou déconnecté : écoute relancée, puis connexion refaite, sans intervention =====
+    const SILENT_MS = 8000;
+    async function restartSensorSignal(st) {
+      st.healing = true; st.healAt = Date.now(); st.heals = (st.heals || 0) + 1;
+      const limit = (pr, ms) => Promise.race([pr, new Promise((_, ko) => setTimeout(() => ko(new Error('délai dépassé')), ms))]);
+      const gatt = st.btDevice.gatt;
+      try {
+        if (gatt.connected && st.heals === 1) {
+          try { await limit(st.characteristic.stopNotifications(), 5000); } catch (e) {}
+          await limit(st.characteristic.startNotifications(), 5000);
+        } else {
+          if (gatt.connected) gatt.disconnect();
+          await new Promise(r => setTimeout(r, 1000));
+          const server = await limit(gatt.connect(), 15000);
+          const ch = await limit(server.getPrimaryService('heart_rate').then(s => s.getCharacteristic('heart_rate_measurement')), 10000);
+          if (!state.students.concat(state.liveBackup || []).includes(st)) { gatt.disconnect(); return; }   // retiré entre-temps
+          try { st.characteristic.removeEventListener('characteristicvaluechanged', st.onHrValue); } catch (e) {}
+          ch.addEventListener('characteristicvaluechanged', st.onHrValue);
+          st.characteristic = ch;
+          await limit(ch.startNotifications(), 5000);
+        }
+      } catch (e) { console.warn(`Relance du capteur ${st.sensorId} (essai ${st.heals})`, e); }
+      finally { st.healing = false; st.healAt = Date.now(); }
+      if (st.heals === 3) showToast(`Capteur ${st.sensorId} (n°${st.studentNumber}) : toujours aucun signal. Éteignez-le et rallumez-le en mode FC (LED bleue), et vérifiez qu'il n'est pas déjà utilisé par l'iPad ou un téléphone.`, 'error', 15000);
+    }
+    setInterval(() => {
+      if (sensorRecBusy || sensorCurrent) return;      // lecture de la mémoire d'un capteur en cours : on n'y touche pas
+      const now = Date.now();
+      state.students.concat(state.liveBackup || []).forEach(st => {
+        if (st.imported || st.remote || !st.btDevice || !st.onHrValue || st.healing) return;
+        const f = rawFrames[st.id], last = Math.max(f ? f.at : 0, st.pairedAt || 0);
+        if (f && now - f.at < 3000) { st.heals = 0; return; }
+        if (now - last > SILENT_MS && now - (st.healAt || 0) > Math.min(30000, 8000 * (st.heals || 1))) restartSensorSignal(st);
+      });
+    }, 2000);
 
     async function connectPolarSensor() {
       if (!navigator.bluetooth) {
@@ -5058,7 +5116,7 @@
       const sb = document.getElementById('mainSessionActionButton');
       if (sb) sb.title = state.sessionPhase === 'MAIN_SESSION' ? 'Terminer le Live (et générer le bilan de session)' : 'Démarrer le Live (session enregistrée)';
     }
-    setInterval(() => { refreshTilesButton(); updateTiles(); renderUserRail(); refreshHeaderButtons(); }, 500);
+    setInterval(() => { refreshSensorDots(); refreshTilesButton(); updateTiles(); renderUserRail(); refreshHeaderButtons(); }, 500);
 
     function exportCSV() {
       if (!state.students.length) {
