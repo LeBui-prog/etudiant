@@ -193,7 +193,7 @@
     };
     const CODE_KEY = 'staps_polar_student_code';
     const ZONES = [
-      { name: 'Z1', label: 'Intensité sédentaire', color: '#94a3b8' },
+      { name: 'Z1', label: 'Intensité très faible', color: '#94a3b8' },
       { name: 'Z2', label: 'Intensité faible', color: '#3b82f6' },
       { name: 'Z3', label: 'Intensité modérée', color: '#10b981' },
       { name: 'Z4', label: 'Forte intensité', color: '#f59e0b' },
@@ -510,7 +510,7 @@
     }
 
     // Deux jauges verticales empilées, côte à côte, avec les informations à hauteur de chaque tranche :
-    //  1) la session : activité physique (toutes intensités sauf sédentaire) / sédentaire, en % de la durée de session ;
+    //  1) la session : activité physique (toutes intensités sauf très faible) / très faible, en % de la durée de session ;
     //  2) l'activité physique : APMV (modérée à vigoureuse) / faible intensité, en % de la durée totale d'AP.
     const GAUGE_H = 176;   // hauteur des jauges (px)
     function apBarsHtml(r) {
@@ -1831,7 +1831,7 @@
       const count = { gold: 0, silver: 0, bronze: 0, choc: 0, none: 0 };
       all.forEach(x => count[x.status]++);
       const totalApmv = Object.values(days).reduce((a, x) => a + x.apmv, 0);
-      const totalAp = Object.values(days).reduce((a, x) => a + x.totalAp, 0);   // toutes intensités sauf sédentaire
+      const totalAp = Object.values(days).reduce((a, x) => a + x.totalAp, 0);   // toutes intensités sauf très faible
 
       // Un bloc par mois, semaines du lundi au dimanche
       const months = [];
@@ -1874,7 +1874,7 @@
           const st = DAY_STATUS[x.status];
           const sel = selectedDay === x.key ? 'ring-2 ring-white' : '';
           const apmv = x.data ? Math.floor(x.data.apmv / 60) : 0;   // minutes entières (32 s → 0')
-          const totalAp = x.data ? Math.floor(x.data.totalAp / 60) : 0;   // volume total d'AP (toutes intensités sauf sédentaire)
+          const totalAp = x.data ? Math.floor(x.data.totalAp / 60) : 0;   // volume total d'AP (toutes intensités sauf très faible)
           const has = x.status !== 'none';
           // Présentation C : case teintée de la couleur de la médaille, médaille en coin
           return `<button onclick="selectDay('${x.key}')" title="${esc(st.label)}"
