@@ -682,7 +682,7 @@
       return `${mins}:${secs}`;
     }
 
-    function showToast(message, type = 'info') {
+    function showToast(message, type = 'info', ms = 3500) {
       const toast = document.createElement('div');
       let bg = 'bg-slate-900 border-slate-700 text-slate-100';
       if (type === 'success') bg = 'bg-emerald-950 border-emerald-500/40 text-emerald-200';
@@ -691,8 +691,14 @@
       toast.className = `fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl border shadow-xl text-xs font-medium transition flex items-center space-x-2 ${bg}`;
       toast.innerHTML = `<span>${message}</span>`;
       document.body.appendChild(toast);
-      setTimeout(() => toast.remove(), 3500);
+      if (ms > 3500) { toast.style.maxWidth = '26rem'; toast.style.cursor = 'pointer'; toast.title = 'Cliquer pour fermer'; toast.onclick = () => toast.remove(); }   // message d'aide, plus long à lire
+      setTimeout(() => toast.remove(), ms);
     }
+
+    // Aide affichée quand un capteur choisi ne se connecte pas (ancien jumelage gardé par le Mac)
+    const PAIRING_HELP = "Si ce capteur a été mis à jour ou associé à Polar Flow récemment, oubliez-le dans les réglages Bluetooth de cet appareil, éteignez-le puis rallumez-le, et réessayez.";
+    // Aide affichée quand la mémoire du capteur ne contient aucune session
+    const EMPTY_SENSOR_HELP = "Elle a peut-être déjà été récupérée par Polar Flow : exportez-la en CSV depuis Flow, puis utilisez « Importer CSV ».";
 
     function extractSensorId(rawName) {
       if (!rawName) return 'INCONNU';
@@ -1307,6 +1313,11 @@
     const PMD_DATA = 'fb005c82-02e7-f387-1cad-8acd2d8df0c8';
     const PPI_STALE_MS = 15000;     // plus aucun intervalle depuis 15 s alors que le PPI fonctionnait : capteur considéré comme non porté
 
+    // Détection du port DÉSACTIVÉE (23/12/2026) : elle utilise le canal PPI du Verity Sense, qui change le calcul de la FC
+    // (mise à jour toutes les 5 s, FC figée en mouvement) et interrompt un enregistrement en cours dans le capteur.
+    // Le capteur signale parfois lui-même qu'il ne mesure rien (FC à 0) : « -- » est alors affiché et rien n'est enregistré.
+    const PORT_DETECTION = false;
+
     async function startPpiStream(server, student) {
       const prev = student.skinChars;   // réappairage : écoutes de la connexion précédente retirées (sinon chaque pulsation compterait double)
       if (prev) {
@@ -1315,6 +1326,7 @@
         student.skinChars = null;
       }
       student.skin = { state: 'démarrage', supported: null, contact: null, at: 0, started: false, error: '', requestedAt: 0 };
+      if (!PORT_DETECTION) { student.skin.state = 'désactivé'; return; }
       try {
         const svc = await server.getPrimaryService(PMD_SERVICE);
         const cp = await svc.getCharacteristic(PMD_CONTROL);
@@ -1484,7 +1496,8 @@
       const exBtn = document.getElementById('excludeSensorBtn');
       if (exBtn) exBtn.textContent = st.excluded ? 'Réintégrer ce capteur' : 'Exclure ce capteur';
       if (st.excluded) { el.innerHTML = 'Capteur <b class="text-rose-400">exclu</b> : FC ni affichée ni enregistrée'; return; }
-      el.innerHTML = w === true ? 'Capteur porté : <b class="text-emerald-400">oui</b>'
+      if (!PORT_DETECTION) el.innerHTML = st.currentHr ? 'Capteur : <b class="text-emerald-400">FC reçue</b>' : 'Capteur : <b class="text-amber-300">aucune FC valable</b>, vérifiez qu\'il est bien porté';
+      else el.innerHTML = w === true ? 'Capteur porté : <b class="text-emerald-400">oui</b>'
         : (w === false ? 'Capteur porté : <b class="text-rose-400">non</b> — FC ignorée'
           : `Capteur porté : <b class="text-amber-300">vérification…</b>${k.state === 'indisponible' || k.error ? ' (contact non vérifiable : réappairez le capteur)' : ''}`);
       // détails techniques (lien « détails »), utiles en cas de doute
@@ -1636,17 +1649,20 @@
         return;
       }
 
+      let slowTimer = null;
       try {
         const device = await navigator.bluetooth.requestDevice({
           filters: [{ services: ['heart_rate'] }],
           optionalServices: ['0000180d-0000-1000-8000-00805f9b34fb', PMD_SERVICE, PFTP_SERVICE, 'device_information', 'battery_service']
         });
 
+        slowTimer = setTimeout(() => showToast(`La connexion au capteur est anormalement longue. ${PAIRING_HELP}`, 'info', 15000), 15000);
         const server = await device.gatt.connect();
         const service = await server.getPrimaryService('heart_rate');
         const characteristic = await service.getCharacteristic('heart_rate_measurement');
 
         await characteristic.startNotifications();
+        clearTimeout(slowTimer);
 
         const rawName = device.name || 'Polar Sensor';
         const sensorId = extractSensorId(rawName);
@@ -1716,7 +1732,9 @@
 
       } catch (err) {
         console.error("Bluetooth connection error:", err);
-        showToast("Connexion Bluetooth annulée ou échouée.", "error");
+        clearTimeout(slowTimer);
+        if (err && err.name === 'NotFoundError') showToast("Sélection du capteur annulée.", "info");
+        else showToast(`Connexion au capteur impossible (${escHtml((err && err.message) || err)}). ${PAIRING_HELP}`, "error", 15000);
       }
     }
 
@@ -2992,7 +3010,7 @@
         { const i = sensorInfo[sensorId]; if (i) sensorLog(`Version : ${i.fw || 'non lue'} (${sensorRawTxt(i)}) ; batterie : ${i.bat != null ? i.bat + ' %' : 'non lue'}`); }
       } catch (e) {
         if (e && e.name === 'NotFoundError') { sensorStatus('Sélection annulée.'); }
-        else { sensorLog('ERREUR : ' + (e && e.message)); sensorStatus('Échec : ' + (e && e.message)); showToast('Lecture du capteur impossible : ' + (e && e.message), 'error'); }
+        else { sensorLog('ERREUR : ' + (e && e.message)); sensorStatus('Échec : ' + (e && e.message)); showToast('Lecture du capteur impossible : ' + escHtml(e && e.message) + '. ' + PAIRING_HELP, 'error', 15000); }
         await releaseSensor();
         renderSensorSessions();
       } finally {
@@ -3010,7 +3028,7 @@
       if (!el) return;
       const cur = sensorCurrent;
       if (!cur || !cur.sessions.length) {
-        el.innerHTML = cur ? '<p class="text-xs text-slate-500 italic p-2">Aucune séance sur ce capteur.</p>' : '';
+        el.innerHTML = cur ? `<p class="text-xs text-slate-500 italic p-2">Aucune séance sur ce capteur.</p><p class="text-xs text-amber-200 px-2 pb-2">${EMPTY_SENSOR_HELP}</p>` : '';
         if (addBtn) addBtn.classList.add('hidden');
         const eb = document.getElementById('sensorEmptyBtn'); if (eb) eb.classList.add('hidden');
         return;
@@ -3687,6 +3705,7 @@
           teamDocs[t.id] = d;
           await fbDb.collection('stats').doc(t.pubId).set(d);
         }
+        await syncTeamAccess(teamsG, users);
         users.forEach(u => { const p = Object.values(dbState.profiles).find(x => x.code === u.code); if (p) { const t = teamOf(u.num); p.groupPub = g.pubId; p.team = t ? t.id : ''; p.teamPub = t ? t.pubId : ''; } });
         const res = { gid, users, groupDoc, teamDocs, at: Date.now() };
         if (isCur) statsLast = res;
@@ -3928,6 +3947,7 @@
               <div class="font-semibold text-sm">🤝 ${escHtml(t.name)} <span class="text-[11px] text-slate-400 font-normal">· ${(t.members || []).length} membre(s)</span></div>
               <div class="flex gap-1.5">
                 <button onclick="teamsEdit='${t.id}';renderTeamsModal()" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-[11px]">Membres</button>
+                <button onclick="showTeamQr('${t.id}')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-[11px]" title="QR à scanner avec l'iPad de la Team (appli STAPS Polar Team, dans Bluefy)">QR iPad</button>
                 <button onclick="renameTeam('${t.id}')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-lg text-[11px]">Renommer</button>
                 <button onclick="deleteTeam('${t.id}')" class="px-2.5 py-1 bg-slate-800 hover:bg-rose-900/60 text-rose-300 rounded-lg text-[11px]">Supprimer</button>
               </div>
@@ -3970,12 +3990,52 @@
       try { await fbDb.collection('teams').doc(id).update({ name }); await computeAndPublishStats(false); renderTeamsModal(); }
       catch (e) { showToast('Modification impossible : ' + (e.code || e.message), 'error'); }
     }
+    // ===== QR iPad : accès d'un iPad à une Team (appli STAPS Polar Team) =====
+    // teamAccess/{clé secrète} = nom de la Team et codes de ses membres. Tenu à jour quand les membres changent.
+    const padSynced = {};
+    function teamAccessDoc(t, users) {
+      return { team: t.id, name: t.name || '', pubId: t.pubId || '', codes: users.filter(u => (t.members || []).includes(u.num)).map(u => u.code) };
+    }
+    async function syncTeamAccess(teams, users) {
+      for (const t of teams) {
+        if (!t.padKey) continue;
+        const d = teamAccessDoc(t, users), sig = JSON.stringify(d);
+        if (padSynced[t.padKey] === sig) continue;
+        try { await fbDb.collection('teamAccess').doc(t.padKey).set({ ...d, updatedAt: Date.now() }); padSynced[t.padKey] = sig; }
+        catch (e) { console.warn('Accès iPad non mis à jour', e); }   // règle teamAccess absente : les cumuls restent publiés
+      }
+    }
+    function teamPageUrl() {
+      const base = getStudentPageUrl().split(/[?#]/)[0];
+      return base ? base.replace(/[^/]*$/, 'team.html') : '';
+    }
+    async function showTeamQr(id, renew) {
+      const t = teamsList.find(x => x.id === id); if (!t) return;
+      if (!teamPageUrl()) { showToast("Renseignez d'abord l'adresse de la page utilisateur (Paramètres).", 'info'); return; }
+      if (renew && !confirm(`Nouveau QR iPad pour la Team « ${t.name} » ? L'ancien ne fonctionnera plus.`)) return;
+      try {
+        if (!t.padKey || renew) {
+          const old = t.padKey, key = newSecretCode();
+          await fbDb.collection('teamAccess').doc(key).set({ ...teamAccessDoc(t, statsLast ? statsLast.users : []), updatedAt: Date.now() });
+          await fbDb.collection('teams').doc(id).update({ padKey: key });
+          t.padKey = key;
+          if (old) { try { await fbDb.collection('teamAccess').doc(old).delete(); } catch (e) { showToast("L'ancien QR n'a pas pu être désactivé : " + (e.code || e.message), 'error'); } }
+        } else await fbDb.collection('teamAccess').doc(t.padKey).set({ ...teamAccessDoc(t, statsLast ? statsLast.users : []), updatedAt: Date.now() });
+      } catch (e) { showToast('QR iPad impossible : ' + (e.code || e.message) + ' (règles Firestore à jour ?)', 'error'); return; }
+      document.getElementById('qrModalTitle').innerText = `Team « ${t.name} » · iPad`;
+      document.getElementById('qrModalImg').innerHTML = qrSvg(`bluefy://open?url=${teamPageUrl()}?t=${t.padKey}`, 5);
+      document.getElementById('qrModalLink').innerHTML = `<div class="text-xs font-sans text-slate-600 mb-1 break-normal">À scanner avec l'appareil photo de l'iPad (Bluefy installé). Ce QR permet d'enregistrer pour tous les membres : gardez-le pour l'iPad.</div>Code à saisir si besoin : ${escHtml(t.padKey)}
+        <div class="mt-2"><button onclick="showTeamQr('${id}', true)" class="px-3 py-1.5 bg-slate-100 text-rose-700 rounded-lg text-xs font-semibold font-sans">Renouveler le QR</button></div>`;
+      document.getElementById('qrModal').classList.remove('hidden');
+    }
+
     async function deleteTeam(id) {
       const t = teamsList.find(x => x.id === id); if (!t) return;
       if (!confirm(`Supprimer la Team « ${t.name} » ? Ses membres n'auront plus de Team (leurs sessions ne sont pas touchées).`)) return;
       try {
         await fbDb.collection('teams').doc(id).delete();
         if (t.pubId) { try { await fbDb.collection('stats').doc(t.pubId).delete(); } catch (e) {} }
+        if (t.padKey) { try { await fbDb.collection('teamAccess').doc(t.padKey).delete(); } catch (e) {} }   // le QR iPad ne fonctionne plus
         await computeAndPublishStats(false); renderTeamsModal();
       } catch (e) { showToast('Suppression impossible : ' + (e.code || e.message), 'error'); }
     }
