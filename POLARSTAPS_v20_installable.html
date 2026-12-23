@@ -4844,6 +4844,15 @@
     function stopRemoteListener() { if (remoteState.ref) { try { remoteState.ref.off(); } catch (e) {} remoteState.ref = null; } remoteState.data = {}; }
     setInterval(() => { if (remoteState.ref) syncRemoteStudents(); }, 3000);   // décrochage d'un téléphone détecté même sans nouvelle donnée
 
+    // FC reçues d'un groupe qui n'est pas affiché : l'enseignant est prévenu une fois (sinon elles passeraient inaperçues)
+    const hintedGroups = {};
+    function hintOtherGroup(gid) {
+      const k = gid + '|' + curGroup();
+      if (hintedGroups[k] || !dbState.groups.some(g => g.id === gid)) return;
+      hintedGroups[k] = true;
+      showToast(`Des FC en direct arrivent du groupe « ${escHtml(groupName(gid))} ». Sélectionnez ce groupe pour les voir.`, 'info', 12000);
+    }
+
     function syncRemoteStudents() {
       const byCode = {};
       Object.values(dbState.profiles).forEach(p => { byCode[p.code] = p; });
@@ -4852,6 +4861,7 @@
       let changed = false;
       Object.entries(remoteState.data || {}).forEach(([code, d]) => {
         const p = byCode[code];
+        if (!p && d && d.group && d.group !== curGroup() && now - (d.t || 0) <= REMOTE_STALE_MS) hintOtherGroup(d.group);
         if (!p || !d || now - (d.t || 0) > REMOTE_STALE_MS) return;
         if (remoteState.ignored[code] != null && remoteState.ignored[code] === d.pair) return;   // retiré à la main par l'enseignant
         delete remoteState.ignored[code];
@@ -4876,7 +4886,7 @@
           applyProfileToStudent(st);
           startAutoPreSessionSilent(st.id);
           changed = true;
-          showToast(`📱 Utilisateur n°${p.num} connecté depuis son téléphone.`, 'success');
+          showToast(`📱 Utilisateur n°${p.num} connecté depuis son téléphone ou l'iPad de sa Team.`, 'success');
         }
         if (d.pair !== st.remotePair) {   // nouvelle connexion du capteur côté utilisateur = nouveau signal
           if (st.remotePair) { st.hasRealHr = false; st.currentHr = null; if (state.sessionPhase === 'INACTIVE') st.history = []; }
