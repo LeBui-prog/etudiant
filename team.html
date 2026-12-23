@@ -54,7 +54,7 @@
 <body>
 <div id="app">
   <div class="bar">
-    <div><h1>STAPS Polar Team <span class="mu">version de test</span></h1><div class="mu" id="status"></div></div>
+    <div><h1>STAPS Polar Team <span class="mu">version de test 2</span></h1><div class="mu" id="status"></div></div>
     <div class="tabs"><button id="tabLive" aria-pressed="true" onclick="show('live')">Live</button><button id="tabRes" aria-pressed="false" onclick="show('res')">Bilan du test</button></div>
   </div>
   <div id="warn" class="hidden">Le Bluetooth n'est pas disponible dans ce navigateur. Sur iPad, ouvrez cette page dans l'application <b>Bluefy</b>.</div>
@@ -67,7 +67,7 @@
 <script>
     'use strict';
     // STAPS Polar Team, version de test : rien n'est envoyé à la base, tout reste sur cet appareil.
-    const VERSION = 'test 1', MAX = 4;
+    const VERSION = 'test 2', MAX = 4;
     const PROF_KEY = 'stapspolarteam_profils', REPORT_KEY = 'stapspolarteam_test';
     const ZONES = [
       { name: 'Z1', color: '#94a3b8', label: 'Intensité sédentaire' }, { name: 'Z2', color: '#3b82f6', label: 'Intensité faible' },
@@ -215,7 +215,8 @@
     function toast(t) { const el = $('toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 5000); }
     const newStats = () => ({ total: 0, recv: 0, valid: 0, cuts: 0, back: 0, silences: 0, longest: 0, z: [0, 0, 0, 0, 0] });
     const who = s => s.num ? `Utilisateur n°${s.num}` : `Capteur ${s.sid}`;
-    function log(txt) { if (run) run.events.push({ at: Math.floor((Date.now() - run.t0) / 1000), txt }); }
+    const journal = [];                      // tout ce qui se passe depuis l'ouverture de la page (diagnostic)
+    function log(txt) { journal.push({ at: Date.now(), txt }); if (journal.length > 200) journal.shift(); if (run) run.events.push({ at: Math.floor((Date.now() - run.t0) / 1000), txt }); }
 
     // ===== Écran maintenu allumé : wake lock, sinon vidéo de secours =====
     const awake = { want: false, lock: null, mode: '', busy: false };
@@ -239,6 +240,10 @@
     // ===== Connexion des capteurs =====
     const withTimeout = (p, ms) => new Promise((ok, ko) => { const t = setTimeout(() => ko(new Error('délai dépassé')), ms); p.then(v => { clearTimeout(t); ok(v); }, e => { clearTimeout(t); ko(e); }); });
 
+    let gattQueue = Promise.resolve();
+    function oneAtATime(fn) { const p = gattQueue.then(fn, fn); gattQueue = p.catch(() => {}); return p; }
+    const chooserClosed = async () => { while (connecting >= 0) await new Promise(r => setTimeout(r, 300)); };
+
     async function addSensor(i) {
       if (connecting >= 0 || slots[i]) return;
       if (!navigator.bluetooth) { $('warn').classList.remove('hidden'); toast('Bluetooth indisponible : ouvrez cette page dans Bluefy.'); return; }
@@ -246,18 +251,21 @@
       connecting = i; render();
       let s = null;
       try {
+        const openedAt = Date.now(); log('Fenêtre Bluetooth ouverte');
         const device = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }], optionalServices: [PMD_SERVICE] });
+        log(`Capteur choisi : ${device.name || '?'} (fenêtre ouverte ${Math.round((Date.now() - openedAt) / 1000)} s)`);
         const sid = sensorIdFromName(device.name) || (device.name || 'inconnu').slice(0, 20);
         if (slots.some(x => x && (x.device === device || x.device.id === device.id))) throw new Error('ce capteur est déjà connecté');
         const known = profiles[sid], p = known || {};
         s = { device, sid, num: p.num || DEFAULT_MAPPINGS[sid] || '', age: p.age || 21, rest: p.rest || 0, state: 'connecting', current: null, lastFrame: 0, stats: newStats() };
         slots[i] = s; render();
         device.addEventListener('gattserverdisconnected', s.onLost = () => lost(s));
-        await openGatt(s);
+        await oneAtATime(() => openGatt(s));
         log(`${who(s)} : connecté`);
         if (!known) editSlot(i);             // capteur inconnu sur cet iPad : âge et FC de repos demandés
       } catch (e) {
         if (s) { s.removed = true; try { s.device.removeEventListener('gattserverdisconnected', s.onLost); s.device.gatt.disconnect(); } catch (x) {} if (slots[i] === s) slots[i] = null; }
+        log('Ajout interrompu : ' + ((e && e.message) || e));
         toast(e && e.name === 'NotFoundError' ? 'Sélection annulée.' : 'Connexion impossible : ' + ((e && e.message) || e));
       }
       connecting = -1;
@@ -279,12 +287,13 @@
       })();
       await withTimeout(work, 20000);
       if (s.removed) { try { gatt.disconnect(); } catch (e) {} throw new Error('capteur retiré'); }
-      s.state = 'on'; s.lastFrame = Date.now(); s.silent = false;
+      s.state = 'on'; s.lastFrame = Date.now(); s.silent = false; s.heals = 0;
       startPpiStream(gatt, s);               // contact avec la peau (capteur porté ou non)
     }
 
     function onFrame(s, dv) {
       const now = Date.now(), raw = parseHr(dv);
+      s.heals = 0;
       if (s.silent) { s.silent = false; endGap(s); log(`${who(s)} : signal revenu`); }
       s.lastFrame = now;
       if (raw != null) { s.recentHr.push({ t: now, hr: raw }); if (s.recentHr.length > 40) s.recentHr.shift(); }
@@ -303,9 +312,10 @@
       let wait = 1000;
       while (!s.removed && s.state === 'lost') {
         await new Promise(r => setTimeout(r, wait)); wait = Math.min(wait + 1000, 5000);
+        await chooserClosed();
         if (s.removed) return;
         try {
-          await openGatt(s);
+          await oneAtATime(() => openGatt(s));
           const g = Math.round((Date.now() - s.gapAt) / 1000); endGap(s);
           if (run) s.stats.back++;
           log(`${who(s)} : reconnecté après ${g} s`);
@@ -313,6 +323,21 @@
         render();
       }
       if (s.state === 'on' && !s.device.gatt.connected) lost(s);
+    }
+
+    // Capteur connecté mais muet : écoute relancée, puis connexion refaite si cela ne suffit pas
+    async function heal(s) {
+      s.healAt = Date.now(); s.heals = (s.heals || 0) + 1;
+      if (s.heals === 1) {
+        log(`${who(s)} : écoute relancée`);
+        try {
+          await oneAtATime(() => withTimeout((async () => { try { await s.ch.stopNotifications(); } catch (e) {} await s.ch.startNotifications(); })(), 6000));
+        } catch (e) { log(`${who(s)} : relance refusée (${(e && e.message) || e})`); }
+        return;
+      }
+      log(`${who(s)} : connexion refaite`);
+      try { s.device.gatt.disconnect(); } catch (e) {}
+      lost(s);                               // sans effet si la coupure a déjà été signalée
     }
 
     function removeSensor(i) {
@@ -381,12 +406,14 @@
     let lastTick = Date.now();
     function tick() {
       const now = Date.now(), hole = now - lastTick; lastTick = now;
+      if (!run && hole > 4000) log(`Page figée pendant ${Math.round(hole / 1000)} s`);
       if (run && hole > 4000) { const g = Math.round(hole / 1000); run.paused += g; run.pauses++; log(`Page suspendue pendant ${g} s`); }
       slots.forEach(s => {
         if (!s || s.state !== 'on') return;
         if (now - s.lastFrame > 5000) {
           s.current = null;
           if (!s.silent && hole < 4000) { s.silent = true; if (!s.gapAt) { s.gapAt = s.lastFrame; s.gapInRun = !!run; } if (run) s.stats.silences++; log(`${who(s)} : plus de signal (toujours connecté)`); }
+          if (s.silent && connecting < 0 && now - s.lastFrame > 7000 && now - (s.healAt || 0) > 8000) heal(s);
         }
       });
       if (run) {
@@ -456,7 +483,7 @@
     function renderReport() {
       if (run) saveReport();
       const R = report;
-      if (!R) { $('results').innerHTML = '<h2>Aucun test enregistré</h2><div class="mu">Connectez les capteurs, démarrez le test, puis terminez-le : le bilan s\'affichera ici.</div>'; return; }
+      if (!R) { $('results').innerHTML = '<h2>Aucun test enregistré</h2><div class="mu">Connectez les capteurs, démarrez le test, puis terminez-le : le bilan s\'affichera ici.</div>' + journalHtml(); return; }
       $('results').innerHTML = `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px"><div><h2>${run ? 'Test en cours' : 'Dernier test'} · ${fmt(R.sec)}</h2>
         <div class="mu">${esc(new Date(R.t0).toLocaleString('fr-FR'))}${R.interrupted ? ' · <span class="ko">interrompu : la page a été fermée ou rechargée</span>' : ''}</div></div><button onclick="copyReport()">Copier le bilan</button></div>
         <div class="mu" style="margin-top:8px">Écran : ${R.noLock > 2 ? `<span class="ko">non maintenu pendant ${fmt(R.noLock)}</span>` : '<span class="ok">maintien actif pendant tout le test</span>'} · Page suspendue : ${R.pauses ? `<span class="ko">${R.pauses} fois, ${fmt(R.paused)} au total</span>` : '<span class="ok">jamais</span>'}</div>
@@ -465,14 +492,17 @@
           <table><tr><td>Signal reçu</td><td>${pct(s.recv, s.total)}</td></tr><tr><td>FC exploitable</td><td>${pct(s.valid, s.total)}</td></tr>
           <tr><td>Coupures / reconnexions</td><td>${s.cuts} / ${s.back}</td></tr><tr><td>Pertes de signal sans coupure</td><td>${s.silences}</td></tr>
           <tr><td>Plus longue interruption</td><td>${s.longest ? fmt(s.longest) : 'aucune'}</td></tr>${s.thresholds ? `<tr><td>APMV</td><td>${fmt(s.z[2] + s.z[3] + s.z[4])}</td></tr>` : ''}</table></div>`).join('')}</div>
-        <h2>Journal</h2><ul class="log">${R.events.map(e => `<li>${fmt(e.at)} : ${esc(e.txt)}</li>`).join('')}</ul>`;
+        <h2>Journal</h2><ul class="log">${R.events.map(e => `<li>${fmt(e.at)} : ${esc(e.txt)}</li>`).join('')}</ul>${journalHtml()}`;
     }
+    const hms = t => new Date(t).toLocaleTimeString('fr-FR');
+    function journalHtml() { return `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:16px"><h2>Diagnostic depuis l'ouverture de la page</h2><button onclick="copyReport()">Copier le diagnostic</button></div><ul class="log">${journal.map(e => `<li>${hms(e.at)} : ${esc(e.txt)}</li>`).join('')}</ul>`; }
     function reportText() {
-      const R = report;
+      const R = report, D = ['Diagnostic :', ...journal.map(e => `${hms(e.at)} ${e.txt}`)];
+      if (!R) return [`STAPS Polar Team (${VERSION})`, ...D, `Navigateur : ${navigator.userAgent}`].join('\n');
       return [`STAPS Polar Team (${R.version}), ${new Date(R.t0).toLocaleString('fr-FR')}, durée ${fmt(R.sec)}${R.interrupted ? ', interrompu' : ''}`,
         `Écran non maintenu : ${fmt(R.noLock)} (mode : ${R.awake || 'aucun'}) ; page suspendue : ${R.pauses} fois, ${fmt(R.paused)}`,
         ...R.sensors.map(s => `${s.who} (${s.sid}) : signal ${pct(s.recv, s.total)}, FC exploitable ${pct(s.valid, s.total)}, coupures ${s.cuts}, reconnexions ${s.back}, pertes sans coupure ${s.silences}, plus longue interruption ${fmt(s.longest)}`),
-        'Journal :', ...R.events.map(e => `${fmt(e.at)} ${e.txt}`), `Navigateur : ${R.ua}`].join('\n');
+        'Journal :', ...R.events.map(e => `${fmt(e.at)} ${e.txt}`), ...D, `Navigateur : ${R.ua}`].join('\n');
     }
     async function copyReport() {
       const txt = reportText();
