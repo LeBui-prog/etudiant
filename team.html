@@ -54,7 +54,7 @@
 <body>
 <div id="app">
   <div class="bar">
-    <div><h1>STAPS Polar Team <span class="mu">version de test 3</span></h1><div class="mu" id="status"></div></div>
+    <div><h1>STAPS Polar Team <span class="mu">version de test 4</span></h1><div class="mu" id="status"></div></div>
     <div class="tabs"><button id="tabLive" aria-pressed="true" onclick="show('live')">Live</button><button id="tabRes" aria-pressed="false" onclick="show('res')">Bilan du test</button></div>
   </div>
   <div id="warn" class="hidden">Le Bluetooth n'est pas disponible dans ce navigateur. Sur iPad, ouvrez cette page dans l'application <b>Bluefy</b>.</div>
@@ -67,7 +67,7 @@
 <script>
     'use strict';
     // STAPS Polar Team, version de test : rien n'est envoyé à la base, tout reste sur cet appareil.
-    const VERSION = 'test 3', MAX = 4;
+    const VERSION = 'test 4', MAX = 4;
     const PROF_KEY = 'stapspolarteam_profils', REPORT_KEY = 'stapspolarteam_test';
     const ZONES = [
       { name: 'Z1', color: '#94a3b8', label: 'Intensité sédentaire' }, { name: 'Z2', color: '#3b82f6', label: 'Intensité faible' },
@@ -257,7 +257,7 @@
         const sid = sensorIdFromName(device.name) || (device.name || 'inconnu').slice(0, 20);
         if (slots.some(x => x && (x.device === device || x.device.id === device.id))) throw new Error('ce capteur est déjà connecté');
         const known = profiles[sid], p = known || {};
-        s = { device, sid, num: p.num || DEFAULT_MAPPINGS[sid] || '', age: p.age || 21, rest: p.rest || 0, state: 'connecting', current: null, lastFrame: 0, stats: newStats() };
+        s = { device, sid, num: p.num || DEFAULT_MAPPINGS[sid] || '', age: p.age || 21, rest: p.rest || 0, ppi: !!p.ppi, state: 'connecting', current: null, lastFrame: 0, stats: newStats() };
         slots[i] = s; render();
         device.addEventListener('gattserverdisconnected', s.onLost = () => lost(s));
         await oneAtATime(() => openGatt(s));
@@ -288,7 +288,8 @@
       await withTimeout(work, 20000);
       if (s.removed) { try { gatt.disconnect(); } catch (e) {} throw new Error('capteur retiré'); }
       s.state = 'on'; s.lastFrame = Date.now(); s.silent = false; s.heals = 0;
-      startPpiStream(gatt, s);               // contact avec la peau (capteur porté ou non)
+      // Canal PPI (détection du port) : arrêté par défaut. Quand il est actif, le Verity Sense calcule la FC autrement (mise à jour toutes les 5 s).
+      if (s.ppi) startPpiStream(gatt, s); else s.skin = null;
     }
 
     function onFrame(s, dv) {
@@ -361,6 +362,7 @@
         <label>Utilisateur n° <input id="fNum" type="number" inputmode="numeric" value="${esc(s.num)}"></label>
         <label>Âge <input id="fAge" type="number" inputmode="numeric" value="${esc(s.age)}"></label>
         <label>FC de repos <input id="fRest" type="number" inputmode="numeric" placeholder="ex. 60" value="${s.rest || ''}"></label>
+        <label>Détection du port (canal PPI) <input id="fPpi" type="checkbox" style="width:26px;min-height:26px" ${s.ppi ? 'checked' : ''}></label>
         <div class="mu" style="margin-top:12px">FC max calculée avec l'âge (Gellish). Sans FC de repos, la FC s'affiche mais pas les seuils.</div>
         <div id="fErr" class="ko" aria-live="polite" style="margin-top:8px;font-size:14px"></div>
         <div class="acts"><button onclick="removeSensor(${i})">Retirer le capteur</button><button class="go" onclick="saveSlot(${i})">Enregistrer</button></div>`;
@@ -373,8 +375,13 @@
       if (!(age >= 6 && age <= 100)) { $('fErr').textContent = 'Indiquez un âge entre 6 et 100 ans.'; return; }
       if (rest && !(rest >= 30 && rest <= 120)) { $('fErr').textContent = 'La FC de repos doit être entre 30 et 120.'; return; }
       if (num && slots.some(x => x && x !== s && +x.num === num)) { $('fErr').textContent = 'Ce n° est déjà utilisé par un autre capteur.'; return; }
-      Object.assign(s, { num: num || '', age, rest });
-      profiles[s.sid] = { num: s.num, age, rest }; store.set(PROF_KEY, profiles);
+      const ppi = $('fPpi').checked, changed = ppi !== s.ppi;
+      Object.assign(s, { num: num || '', age, rest, ppi });
+      if (changed && s.state === 'on') {
+        log(`${who(s)} : détection du port ${ppi ? 'activée' : 'désactivée'}`);
+        oneAtATime(async () => { if (ppi) await startPpiStream(s.device.gatt, s); else { const h = { skin: s.skin }; s.skin = null; await withTimeout(stopPpiStream(h), 6000); } }).catch(() => {});
+      }
+      profiles[s.sid] = { num: s.num, age, rest, ppi }; store.set(PROF_KEY, profiles);
       closeModal(); render();
     }
 
@@ -397,7 +404,7 @@
       if (!slots.some(Boolean)) releaseAwake();
       show('res');
     }
-    const snapshot = s => ({ who: who(s), sid: s.sid, skin: !s.skin || !s.skin.requestedAt ? 'canal non démarré' : !s.skin.started ? 'aucune pulsation reçue' : `dernière pulsation il y a ${Math.round((Date.now() - s.skin.at) / 1000)} s, contact ${s.skin.contact ? 'oui' : 'non'}`, thresholds: s.rest > 0, ...JSON.parse(JSON.stringify(s.stats)) });
+    const snapshot = s => ({ who: who(s), sid: s.sid, ppi: s.ppi, skin: !s.ppi ? 'détection désactivée' : !s.skin || !s.skin.requestedAt ? 'canal non démarré' : !s.skin.started ? 'aucune pulsation reçue' : `dernière pulsation il y a ${Math.round((Date.now() - s.skin.at) / 1000)} s, contact ${s.skin.contact ? 'oui' : 'non'}`, thresholds: s.rest > 0, ...JSON.parse(JSON.stringify(s.stats)) });
     function saveReport(end) {
       if (!run) return;
       report = { version: VERSION, t0: run.t0, sec: run.sec, running: !end, events: run.events.slice(-300), paused: run.paused, pauses: run.pauses, noLock: run.noLock,
@@ -494,7 +501,7 @@
       $('results').innerHTML = `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px"><div><h2>${run ? 'Test en cours' : 'Dernier test'} · ${fmt(R.sec)}</h2>
         <div class="mu">${esc(new Date(R.t0).toLocaleString('fr-FR'))}${R.interrupted ? ' · <span class="ko">interrompu : la page a été fermée ou rechargée</span>' : ''}</div></div><button onclick="copyReport()">Copier le bilan</button></div>
         <div class="mu" style="margin-top:8px">Écran : ${R.noLock > 2 ? `<span class="ko">non maintenu pendant ${fmt(R.noLock)}</span>` : '<span class="ok">maintien actif pendant tout le test</span>'} · Page suspendue : ${R.pauses ? `<span class="ko">${R.pauses} fois, ${fmt(R.paused)} au total</span>` : '<span class="ok">jamais</span>'}</div>
-        <div class="cards">${R.sensors.map(s => `<div class="card"><b>${esc(s.who)}</b> <span class="mu">${esc(s.sid)}</span>
+        <div class="cards">${R.sensors.map(s => `<div class="card"><b>${esc(s.who)}</b> <span class="mu">${esc(s.sid)} · détection du port ${s.ppi ? 'activée' : 'désactivée'}</span>
           ${s.thresholds ? `<div class="zb">${s.z.map((v, i) => `<div style="width:${s.valid ? v / s.valid * 100 : 0}%;background:${ZONES[i].color}"></div>`).join('')}</div>` : ''}
           <table><tr><td>Signal reçu</td><td>${pct(s.recv, s.total)}</td></tr><tr><td>FC exploitable</td><td>${pct(s.valid, s.total)}</td></tr>
           <tr><td>FC mini / maxi</td><td>${s.min || '--'} / ${s.max || '--'}</td></tr>
@@ -509,7 +516,7 @@
       if (!R) return [`STAPS Polar Team (${VERSION})`, ...D, `Navigateur : ${navigator.userAgent}`].join('\n');
       return [`STAPS Polar Team (${R.version}), ${new Date(R.t0).toLocaleString('fr-FR')}, durée ${fmt(R.sec)}${R.interrupted ? ', interrompu' : ''}`,
         `Écran non maintenu : ${fmt(R.noLock)} (mode : ${R.awake || 'aucun'}) ; page suspendue : ${R.pauses} fois, ${fmt(R.paused)}`,
-        ...R.sensors.map(s => `${s.who} (${s.sid}) : signal ${pct(s.recv, s.total)}, FC exploitable ${pct(s.valid, s.total)}, coupures ${s.cuts}, reconnexions ${s.back}, pertes sans coupure ${s.silences}, plus longue interruption ${fmt(s.longest)}\n   FC brute ${s.min}-${s.max}, ${s.changes} changements, ${(s.frames / Math.max(1, s.total)).toFixed(1)} mesure/s ; contact : ${s.skin}\n   toutes les 10 s : ${s.trace.join(' ')}`),
+        ...R.sensors.map(s => `${s.who} (${s.sid}) [détection du port ${s.ppi ? 'ACTIVÉE' : 'désactivée'}] : signal ${pct(s.recv, s.total)}, FC exploitable ${pct(s.valid, s.total)}, coupures ${s.cuts}, reconnexions ${s.back}, pertes sans coupure ${s.silences}, plus longue interruption ${fmt(s.longest)}\n   FC brute ${s.min}-${s.max}, ${s.changes} changements, ${(s.frames / Math.max(1, s.total)).toFixed(1)} mesure/s ; contact : ${s.skin}\n   toutes les 10 s : ${s.trace.join(' ')}`),
         'Journal :', ...R.events.map(e => `${fmt(e.at)} ${e.txt}`), ...D, `Navigateur : ${R.ua}`].join('\n');
     }
     async function copyReport() {
