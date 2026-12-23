@@ -780,7 +780,7 @@
     }
 
     // ===== Version et batterie des capteurs (relevées à la connexion, gardées sur cet appareil) =====
-    const SENSOR_INFO_KEY = 'staps_polar_sensor_info_v1';
+    const SENSOR_INFO_KEY = 'staps_polar_sensor_info_v2';
     const FW_KNOWN = '3.0.16';        // dernière version Verity Sense connue (mai 2026) ; une version plus récente vue sur un capteur la remplace
     const BATTERY_LOW = 20;           // batterie signalée en rouge à partir de ce niveau (%)
     let sensorInfo = {};
@@ -796,17 +796,19 @@
 
     // Lecture par les canaux Bluetooth standard ; un échec n'a aucun effet sur la FC ni sur l'import
     async function readSensorInfo(gatt, sensorId, tries = 3) {
-      let fw = '', bat = null;
-      const num = v => (new TextDecoder().decode(v).match(/\d+(?:\.\d+)+/) || [])[0] || '';
+      let fw = '', raw = {}, bat = null;
+      const num = v => new TextDecoder().decode(v).replace(/\0/g, '').trim();
       for (let k = 0; k < tries && (!fw || bat == null); k++) {
         if (k) await new Promise(r => setTimeout(r, 5000));   // capteur occupé : nouvel essai
         if (!gatt || !gatt.connected) break;
         if (!fw) {
           try {
             const svc = await gatt.getPrimaryService('device_information');
-            for (const c of ['firmware_revision_string', 'software_revision_string']) {
-              if (!fw) { try { fw = num(await (await svc.getCharacteristic(c)).readValue()); } catch (e) { console.warn('Version du capteur non lue', c, e); } }
+            // Version affichée par Polar Flow = champ « logiciel » ; le champ « firmware » est un autre numéro, gardé seulement pour contrôle (info-bulle)
+            for (const [k2, c] of [['logiciel', 'software_revision_string'], ['firmware', 'firmware_revision_string']]) {
+              if (raw[k2] == null) { try { raw[k2] = num(await (await svc.getCharacteristic(c)).readValue()); } catch (e) { console.warn('Version du capteur non lue', c, e); } }
             }
+            fw = ((raw.logiciel || '').match(/\d+(?:\.\d+)+/) || [])[0] || '';
           } catch (e) { console.warn('Version du capteur non lue', e); }
         }
         if (bat == null) {
@@ -816,19 +818,21 @@
           } catch (e) { console.warn('Batterie du capteur non lue', e); }
         }
       }
-      if (!fw && bat == null) return;
+      if (!fw && bat == null && !raw.firmware) return;
       const old = sensorInfo[sensorId] || {};
-      sensorInfo[sensorId] = { fw: fw || old.fw || '', bat, at: Date.now() };
+      sensorInfo[sensorId] = { fw: fw || old.fw || '', raw: Object.assign({}, old.raw, raw), bat, at: Date.now() };
       try { localStorage.setItem(SENSOR_INFO_KEY, JSON.stringify(sensorInfo)); } catch (e) {}
       renderStudentsGrid();
       renderMappingTable();
     }
 
+    function sensorRawTxt(i) { const r = i.raw || {}; return escHtml(`Champs lus dans le capteur : logiciel ${r.logiciel || '--'}, firmware ${r.firmware || '--'}`); }
+
     function sensorInfoLineHtml(student) {
       const i = !student.remote && !student.imported && sensorInfo[student.sensorId];
       if (!i) return '';
       const low = i.bat != null && i.bat <= BATTERY_LOW, old = firmwareOutdated(i.fw);
-      return `<div class="text-[10px] font-mono text-slate-400 truncate mt-0.5" title="Relevé à la connexion du capteur${old ? '. Mise à jour à faire avec Polar Flow' : ''}">
+      return `<div class="text-[10px] font-mono text-slate-400 truncate mt-0.5" title="${sensorRawTxt(i)}${old ? '. Mise à jour à faire avec Polar Flow' : ''}">
                 <span class="${low ? 'text-rose-300 font-semibold' : ''}"><i data-lucide="${low ? 'battery-low' : 'battery-medium'}" class="w-3 h-3 inline-block align-middle"></i> ${i.bat != null ? i.bat + ' %' : '--'}</span>
                 · <span class="${old ? 'text-amber-300' : ''}">${i.fw ? 'v' + escHtml(i.fw) : 'version --'}${old ? ' à mettre à jour' : ''}</span>
               </div>`;
@@ -839,7 +843,7 @@
       const none = '<span class="text-slate-500">--</span>';
       if (!i) return `<td class="p-2">${none}</td><td class="p-2">${none}</td><td class="p-2 text-slate-500">jamais relevé</td>`;
       const old = firmwareOutdated(i.fw), d = new Date(i.at), today = d.toDateString() === new Date().toDateString();
-      return `<td class="p-2 font-mono ${old ? 'text-amber-300' : 'text-emerald-300'}"${old ? ' title="Mise à jour à faire avec Polar Flow"' : ''}>${i.fw ? escHtml(i.fw) + (old ? ' à mettre à jour' : '') : none}</td>
+      return `<td class="p-2 font-mono ${old ? 'text-amber-300' : 'text-emerald-300'}" title="${sensorRawTxt(i)}${old ? '. Mise à jour à faire avec Polar Flow' : ''}">${i.fw ? escHtml(i.fw) + (old ? ' à mettre à jour' : '') : none}</td>
           <td class="p-2 font-mono whitespace-nowrap ${i.bat != null && i.bat <= BATTERY_LOW ? 'text-rose-300 font-semibold' : 'text-slate-200'}">${i.bat != null ? i.bat + ' %' : none}</td>
           <td class="p-2 text-slate-400 whitespace-nowrap">${today ? "aujourd'hui" : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</td>`;
     }
@@ -2985,7 +2989,7 @@
         sensorStatus(n ? `${n} séance(s) trouvée(s) sur le capteur ${sensorId}.` : `Aucune séance enregistrée sur le capteur ${sensorId}.`);
         renderSensorSessions();
         await readSensorInfo(device.gatt, sensorId, 1);   // version et batterie relevées aussi à la lecture d'un capteur
-        { const i = sensorInfo[sensorId]; if (i) sensorLog(`Version : ${i.fw || 'non lue'} ; batterie : ${i.bat != null ? i.bat + ' %' : 'non lue'}`); }
+        { const i = sensorInfo[sensorId]; if (i) sensorLog(`Version : ${i.fw || 'non lue'} (${sensorRawTxt(i)}) ; batterie : ${i.bat != null ? i.bat + ' %' : 'non lue'}`); }
       } catch (e) {
         if (e && e.name === 'NotFoundError') { sensorStatus('Sélection annulée.'); }
         else { sensorLog('ERREUR : ' + (e && e.message)); sensorStatus('Échec : ' + (e && e.message)); showToast('Lecture du capteur impossible : ' + (e && e.message), 'error'); }
