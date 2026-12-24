@@ -410,6 +410,7 @@
                 <th class="p-2">ID Capteur</th>
                 <th class="p-2">N° Utilisateur</th>
                 <th class="p-2">Version</th>
+                <th class="p-2">Programmation</th>
                 <th class="p-2">Batterie</th>
                 <th class="p-2">Relevé</th>
                 <th class="p-2 text-right">Action</th>
@@ -694,6 +695,8 @@
     const PAIRING_HELP = "Si ce capteur a été mis à jour ou associé à Polar Flow récemment, oubliez-le dans les réglages Bluetooth de cet appareil, éteignez-le puis rallumez-le, et réessayez.";
     // Aide affichée quand la mémoire du capteur ne contient aucune session
     const EMPTY_SENSOR_HELP = "Elle a peut-être déjà été récupérée par Polar Flow : exportez-la en CSV depuis Flow, puis utilisez « Importer CSV ».";
+    const UNPROGRAMMED_HELP = "Ce capteur n'est pas programmé pour enregistrer la FC : les séances lancées avec son bouton ne peuvent pas être lues ici. Exportez-les depuis Polar Flow (« Importer CSV »), puis programmez le capteur avec l'outil Mac.";
+    function emptySensorHelp(sensorId) { const p = (sensorInfo[sensorId] || {}).prog; return p && !sensorProgrammed(p) ? UNPROGRAMMED_HELP : EMPTY_SENSOR_HELP; }
 
     function extractSensorId(rawName) {
       if (!rawName) return 'INCONNU';
@@ -795,11 +798,73 @@
     function latestFirmware() { return Object.values(sensorInfo).reduce((m, i) => i.fw && cmpVersion(i.fw, m) > 0 ? i.fw : m, FW_KNOWN); }
     function firmwareOutdated(fw) { return !!fw && cmpVersion(fw, latestFirmware()) < 0; }
 
+    // ----- Programmation du capteur (ce qu'il enregistre quand on appuie sur son bouton) -----
+    // Lecture seule : commande officielle Polar « état du déclencheur » (0x07). Aucune mesure n'est démarrée, aucun réglage n'est modifié.
+    // Réponse : F0 07 type statut suite, puis mode (0 = désactivé, 1 = à l'allumage, 2 = au bouton) et, pour chaque mesure,
+    // état (1 = activée), type (2 = accéléromètre, 14 = FC) et, si elle est activée, longueur + réglages.
+    function parseTrigger(b) {
+      const r = { mode: b[0], hr: false, acc: false, hz: null };
+      if (!(r.mode <= 2)) throw new Error('mode inconnu');
+      for (let i = 1; i + 1 < b.length;) {
+        const on = b[i] === 1, type = b[i + 1] & 0x3F;
+        i += 2;
+        if (!on) continue;
+        const len = b[i] || 0, set = b.slice(i + 1, i + 1 + len);
+        i += 1 + len;
+        if (type === 14) r.hr = true;
+        if (type === 2) { r.acc = true; if (set.length >= 4 && set[0] === 0) r.hz = set[2] | (set[3] << 8); }
+      }
+      return r;
+    }
+    async function readSensorProgram(gatt) {
+      const svc = await gatt.getPrimaryService(PMD_SERVICE);
+      const cp = await svc.getCharacteristic(PMD_CONTROL), data = await svc.getCharacteristic(PMD_DATA);
+      let onCp = null, timer = null, acc = [];
+      try {
+        const answer = new Promise((ok, ko) => {
+          timer = setTimeout(() => ko(new Error('pas de réponse du capteur')), 5000);
+          onCp = e => {
+            const v = e.target.value, b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+            if (b.length < 4 || b[0] !== 0xF0 || b[1] !== 0x07) return;
+            if (b[3] !== 0) { ko(new Error('refusé par le capteur (code ' + b[3] + ')')); return; }
+            acc = acc.concat(Array.from(b.slice(5)));
+            if (b[4]) return;   // réponse en plusieurs morceaux : la suite arrive
+            if (!acc.length) { ko(new Error('réponse vide')); return; }
+            try { ok(parseTrigger(acc)); } catch (err) { ko(err); }
+          };
+        });
+        answer.catch(() => {});
+        cp.addEventListener('characteristicvaluechanged', onCp);
+        await cp.startNotifications();
+        await data.startNotifications();   // les deux écoutes sont exigées par Polar avant une commande ; aucune mesure n'est lancée
+        await cp.writeValue(new Uint8Array([0x07]));
+        return await answer;
+      } finally {
+        clearTimeout(timer);
+        if (onCp) cp.removeEventListener('characteristicvaluechanged', onCp);
+        try { await data.stopNotifications(); } catch (e) {}
+        try { await cp.stopNotifications(); } catch (e) {}
+      }
+    }
+    function sensorProgrammed(p) { return !!p && p.mode > 0 && p.hr; }
+    function sensorProgTitle(p) {
+      if (!p) return 'Programmation non lue : reconnectez le capteur pour réessayer';
+      if (!p.mode || (!p.hr && !p.acc)) return "Non programmé : une séance lancée avec le bouton du capteur ne sera pas retrouvée par l'appli. À programmer avec l'outil Mac";
+      const acc = 'accéléromètre' + (p.hz ? ` à ${p.hz} Hz` : '');
+      if (!p.hr) return `Programmé en ${acc} seul : la FC ne sera pas enregistrée. À reprogrammer avec l'outil Mac`;
+      return `Enregistre la FC${p.acc ? ' et l’' + acc : ' seule'} ${p.mode === 1 ? "dès l'allumage du capteur" : 'quand on appuie sur le bouton du capteur'}`;
+    }
+    function sensorProgHtml(p) {
+      if (!p) return '--';
+      if (!sensorProgrammed(p)) return '<i data-lucide="triangle-alert" class="w-3 h-3 inline-block align-middle"></i>';
+      return 'FC' + (p.acc ? ' + <i data-lucide="move-3d" class="w-3 h-3 inline-block align-middle"></i>' : '');
+    }
+
     // Lecture par les canaux Bluetooth standard ; un échec n'a aucun effet sur la FC ni sur l'import
     async function readSensorInfo(gatt, sensorId, tries = 3) {
-      let fw = '', raw = {}, bat = null;
+      let fw = '', raw = {}, bat = null, prog = null;
       const num = v => new TextDecoder().decode(v).replace(/\0/g, '').trim();
-      for (let k = 0; k < tries && (!fw || bat == null); k++) {
+      for (let k = 0; k < tries && (!fw || bat == null || !prog); k++) {
         if (k) await new Promise(r => setTimeout(r, 5000));   // capteur occupé : nouvel essai
         if (!gatt || !gatt.connected) break;
         if (!fw) {
@@ -818,10 +883,11 @@
             if (v <= 100) bat = v;
           } catch (e) { console.warn('Batterie du capteur non lue', e); }
         }
+        if (!prog) { try { prog = await readSensorProgram(gatt); } catch (e) { console.warn('Programmation du capteur non lue', e); } }
       }
-      if (!fw && bat == null && !raw.firmware) return;
+      if (!fw && bat == null && !raw.firmware && !prog) return;
       const old = sensorInfo[sensorId] || {};
-      sensorInfo[sensorId] = { fw: fw || old.fw || '', raw: Object.assign({}, old.raw, raw), bat, at: Date.now() };
+      sensorInfo[sensorId] = { fw: fw || old.fw || '', raw: Object.assign({}, old.raw, raw), bat, prog, at: Date.now() };
       try { localStorage.setItem(SENSOR_INFO_KEY, JSON.stringify(sensorInfo)); } catch (e) {}
       renderStudentsGrid();
       renderMappingTable();
@@ -836,15 +902,19 @@
       return `<div class="text-[10px] font-mono text-slate-400 truncate mt-0.5" title="${sensorRawTxt(i)}${old ? '. Mise à jour à faire avec Polar Flow' : ''}">
                 <span class="${low ? 'text-rose-300 font-semibold' : ''}"><i data-lucide="${low ? 'battery-low' : 'battery-medium'}" class="w-3 h-3 inline-block align-middle"></i> ${i.bat != null ? i.bat + ' %' : '--'}</span>
                 · <span class="${old ? 'text-amber-300' : ''}">${i.fw ? 'v' + escHtml(i.fw) : 'version --'}${old ? ' à mettre à jour' : ''}</span>
+              </div>
+              <div class="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+                <span class="${i.prog && !sensorProgrammed(i.prog) ? 'text-amber-300' : ''}" title="${sensorProgTitle(i.prog)}">Programmation : ${sensorProgHtml(i.prog)}</span>
               </div>`;
     }
 
     function sensorInfoCellsHtml(sensorId) {
       const i = sensorInfo[sensorId] || sensorInfo[sensorId.toUpperCase().replace(/O/g, '0')];
       const none = '<span class="text-slate-500">--</span>';
-      if (!i) return `<td class="p-2">${none}</td><td class="p-2">${none}</td><td class="p-2 text-slate-500">jamais relevé</td>`;
+      if (!i) return `<td class="p-2">${none}</td><td class="p-2">${none}</td><td class="p-2">${none}</td><td class="p-2 text-slate-500">jamais relevé</td>`;
       const old = firmwareOutdated(i.fw), d = new Date(i.at), today = d.toDateString() === new Date().toDateString();
       return `<td class="p-2 font-mono ${old ? 'text-amber-300' : 'text-emerald-300'}" title="${sensorRawTxt(i)}${old ? '. Mise à jour à faire avec Polar Flow' : ''}">${i.fw ? escHtml(i.fw) + (old ? ' à mettre à jour' : '') : none}</td>
+          <td class="p-2 font-mono whitespace-nowrap ${i.prog ? (sensorProgrammed(i.prog) ? 'text-slate-200' : 'text-amber-300') : 'text-slate-500'}" title="${sensorProgTitle(i.prog)}">${sensorProgHtml(i.prog)}</td>
           <td class="p-2 font-mono whitespace-nowrap ${i.bat != null && i.bat <= BATTERY_LOW ? 'text-rose-300 font-semibold' : 'text-slate-200'}">${i.bat != null ? i.bat + ' %' : none}</td>
           <td class="p-2 text-slate-400 whitespace-nowrap">${today ? "aujourd'hui" : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</td>`;
     }
@@ -857,7 +927,7 @@
       const entries = Object.entries(state.sensorMapping);
 
       if (entries.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="p-3 text-center text-slate-500 italic">Aucune association enregistrée</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="p-3 text-center text-slate-500 italic">Aucune association enregistrée</td></tr>';
         return;
       }
 
@@ -866,7 +936,7 @@
         tr.className = 'hover:bg-slate-900/60';
         tr.innerHTML = `
           <td class="p-2 font-mono font-bold text-amber-400">${sensorId}</td>
-          <td class="p-2 font-mono font-semibold text-slate-200">Utilisateur n° ${studentNum}</td>
+          <td class="p-2 font-mono whitespace-nowrap font-semibold text-slate-200">Utilisateur n° ${studentNum}</td>
           ${sensorInfoCellsHtml(sensorId)}
           <td class="p-2 text-right">
             <button onclick="removeMappingEntry('${sensorId}')" class="text-rose-400 hover:text-rose-300 p-1" title="Supprimer l'association">
@@ -3053,7 +3123,7 @@
         sensorStatus('Choisissez le capteur dans la fenêtre Bluetooth…');
         const device = knownDevice || await navigator.bluetooth.requestDevice({
           filters: [{ namePrefix: 'Polar' }],
-          optionalServices: [PFTP_SERVICE, 'heart_rate', 'device_information', 'battery_service']
+          optionalServices: [PFTP_SERVICE, PMD_SERVICE, 'heart_rate', 'device_information', 'battery_service']
         });
         const sensorId = extractSensorId(device.name || '');
         sensorLog(`Capteur choisi : ${device.name || '?'} (${sensorId})`);
@@ -3076,7 +3146,8 @@
         sensorStatus(n ? `${n} séance(s) trouvée(s) sur le capteur ${sensorId}.` : `Aucune séance enregistrée sur le capteur ${sensorId}.`);
         renderSensorSessions();
         await readSensorInfo(device.gatt, sensorId, 1);   // version et batterie relevées aussi à la lecture d'un capteur
-        { const i = sensorInfo[sensorId]; if (i) sensorLog(`Version : ${i.fw || 'non lue'} (${sensorRawTxt(i)}) ; batterie : ${i.bat != null ? i.bat + ' %' : 'non lue'}`); }
+        { const i = sensorInfo[sensorId]; if (i) sensorLog(`Version : ${i.fw || 'non lue'} (${sensorRawTxt(i)}) ; batterie : ${i.bat != null ? i.bat + ' %' : 'non lue'} ; programmation : ${sensorProgTitle(i.prog)}`); }
+        if (!sensorCurrent.sessions.length) renderSensorSessions();   // message adapté à la programmation lue
       } catch (e) {
         if (e && e.name === 'NotFoundError') { sensorStatus('Sélection annulée.'); }
         else { sensorLog('ERREUR : ' + (e && e.message)); sensorStatus('Échec : ' + (e && e.message)); showToast('Lecture du capteur impossible : ' + escHtml(e && e.message) + '. ' + PAIRING_HELP, 'error', 15000); }
@@ -3097,7 +3168,7 @@
       if (!el) return;
       const cur = sensorCurrent;
       if (!cur || !cur.sessions.length) {
-        el.innerHTML = cur ? `<p class="text-xs text-slate-500 italic p-2">Aucune séance sur ce capteur.</p><p class="text-xs text-amber-200 px-2 pb-2">${EMPTY_SENSOR_HELP}</p>` : '';
+        el.innerHTML = cur ? `<p class="text-xs text-slate-500 italic p-2">Aucune séance sur ce capteur.</p><p class="text-xs text-amber-200 px-2 pb-2">${emptySensorHelp(cur.sensorId)}</p>` : '';
         if (addBtn) addBtn.classList.add('hidden');
         const eb = document.getElementById('sensorEmptyBtn'); if (eb) eb.classList.add('hidden');
         return;
