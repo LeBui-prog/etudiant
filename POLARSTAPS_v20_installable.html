@@ -695,7 +695,7 @@
     const PAIRING_HELP = "Si ce capteur a été mis à jour ou associé à Polar Flow récemment, oubliez-le dans les réglages Bluetooth de cet appareil, éteignez-le puis rallumez-le, et réessayez.";
     // Aide affichée quand la mémoire du capteur ne contient aucune session
     const EMPTY_SENSOR_HELP = "Elle a peut-être déjà été récupérée par Polar Flow : exportez-la en CSV depuis Flow, puis utilisez « Importer CSV ».";
-    const UNPROGRAMMED_HELP = "Ce capteur n'est pas programmé pour enregistrer la FC : les séances lancées avec son bouton ne peuvent pas être lues ici. Exportez-les depuis Polar Flow (« Importer CSV »), puis programmez le capteur avec l'outil Mac.";
+    const UNPROGRAMMED_HELP = "Ce capteur n'est pas programmé pour enregistrer la FC : les séances faites en mode enregistrement (LED verte) ne peuvent pas être lues ici. Exportez-les depuis Polar Flow (« Importer CSV »), puis programmez le capteur avec l'outil Mac.";
     function emptySensorHelp(sensorId) { const p = (sensorInfo[sensorId] || {}).prog; return p && !sensorProgrammed(p) ? UNPROGRAMMED_HELP : EMPTY_SENSOR_HELP; }
 
     function extractSensorId(rawName) {
@@ -798,9 +798,9 @@
     function latestFirmware() { return Object.values(sensorInfo).reduce((m, i) => i.fw && cmpVersion(i.fw, m) > 0 ? i.fw : m, FW_KNOWN); }
     function firmwareOutdated(fw) { return !!fw && cmpVersion(fw, latestFirmware()) < 0; }
 
-    // ----- Programmation du capteur (ce qu'il enregistre quand on appuie sur son bouton) -----
+    // ----- Programmation du capteur (ce qu'il enregistre en mode enregistrement, LED verte ; sans effet sur le mode direct, LED bleue) -----
     // Lecture seule : commande officielle Polar « état du déclencheur » (0x07). Aucune mesure n'est démarrée, aucun réglage n'est modifié.
-    // Réponse : F0 07 type statut suite, puis mode (0 = désactivé, 1 = à l'allumage, 2 = au bouton) et, pour chaque mesure,
+    // Réponse : F0 07 type statut suite, puis mode (0 = désactivé, 1 = à l'allumage, 2 = au passage en mode enregistrement) et, pour chaque mesure,
     // état (1 = activée), type (2 = accéléromètre, 14 = FC) et, si elle est activée, longueur + réglages.
     function parseTrigger(b) {
       const r = { mode: b[0], hr: false, acc: false, hz: null };
@@ -849,10 +849,10 @@
     function sensorProgrammed(p) { return !!p && p.mode > 0 && p.hr; }
     function sensorProgTitle(p) {
       if (!p) return 'Programmation non lue : reconnectez le capteur pour réessayer';
-      if (!p.mode || (!p.hr && !p.acc)) return "Non programmé : une séance lancée avec le bouton du capteur ne sera pas retrouvée par l'appli. À programmer avec l'outil Mac";
+      if (!p.mode || (!p.hr && !p.acc)) return "Non programmé : une séance faite en mode enregistrement (LED verte) ne sera pas retrouvée par l'appli. Le direct fonctionne normalement. À programmer avec l'outil Mac";
       const acc = 'accéléromètre' + (p.hz ? ` à ${p.hz} Hz` : '');
       if (!p.hr) return `Programmé en ${acc} seul : la FC ne sera pas enregistrée. À reprogrammer avec l'outil Mac`;
-      return `Enregistre la FC${p.acc ? ' et l’' + acc : ' seule'} ${p.mode === 1 ? "dès l'allumage du capteur" : 'quand on appuie sur le bouton du capteur'}`;
+      return `Enregistre la FC${p.acc ? ' et l’' + acc : ' seule'} ${p.mode === 1 ? "dès l'allumage du capteur" : 'en mode enregistrement (LED verte)'}`;
     }
     function sensorProgHtml(p) {
       if (!p) return '--';
