@@ -536,11 +536,11 @@
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="block font-medium text-slate-300 mb-1">N° Utilisateur :</label>
-            <input type="number" id="editStudentNum" min="1" max="99" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono focus:outline-none focus:border-polar-500">
+            <input type="number" id="editStudentNum" readonly tabindex="-1" title="Attribué au capteur : non modifiable" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-slate-400 font-mono cursor-not-allowed focus:outline-none">
           </div>
           <div>
             <label class="block font-medium text-slate-300 mb-1">ID Capteur :</label>
-            <input type="text" id="editSensorId" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono uppercase focus:outline-none focus:border-polar-500">
+            <input type="text" id="editSensorId" readonly tabindex="-1" title="Lu dans le capteur : non modifiable" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-slate-400 font-mono cursor-not-allowed focus:outline-none uppercase">
           </div>
         </div>
 
@@ -715,7 +715,8 @@
       return clean.replace(/[^A-Z0-9]/g, '').replace(/O/g, '0');
     }
 
-    function getStudentNumberForSensor(sensorId) {
+    // Numéro inscrit dans la table d'association, ou undefined si le capteur est inconnu
+    function mappedNumber(sensorId) {
       const cleanId = extractSensorId(sensorId);
 
       if (state.sensorMapping[cleanId] !== undefined) return state.sensorMapping[cleanId];
@@ -724,12 +725,15 @@
         const normKey = key.toUpperCase().replace(/O/g, '0');
         if (cleanId.includes(normKey)) return num;
       }
+      return undefined;
+    }
 
-      const usedNumbers = state.students.map(s => s.studentNumber);
-      for (let i = 1; i <= 99; i++) {
-        if (!usedNumbers.includes(i)) return i;
-      }
-      return state.students.length + 1;
+    function getStudentNumberForSensor(sensorId) {
+      const known = mappedNumber(sensorId);
+      if (known !== undefined) return known;
+      // Capteur inconnu : numéro à la suite du plus grand numéro existant (table d'association et capteurs connectés)
+      const used = state.students.map(s => Number(s.studentNumber)).concat(Object.values(state.sensorMapping).map(Number)).filter(n => n > 0);
+      return used.length ? Math.max(...used) + 1 : 1;
     }
 
     function registerMappingEntry(sensorId, studentNum) {
@@ -745,8 +749,8 @@
 
     function applyMappingsToExistingStudents() {
       state.students.forEach(student => {
-        if (!student.sensorId) return;
-        const mappedNum = getStudentNumberForSensor(student.sensorId);
+        if (!student.sensorId || student.remote) return;   // utilisateur connecté depuis son téléphone : numéro de son profil
+        const mappedNum = mappedNumber(student.sensorId);
         if (mappedNum && student.studentNumber !== mappedNum) {
           student.studentNumber = mappedNum;
           if (student.name.startsWith('Utilisateur n°')) {
@@ -1287,12 +1291,7 @@
       const student = state.students.find(s => s.id === studentId);
       if (!student) return;
 
-      const newNum = parseInt(document.getElementById('editStudentNum').value, 10) || student.studentNumber;
-      const rawSensorId = document.getElementById('editSensorId').value.trim();
-      const cleanSensorId = extractSensorId(rawSensorId);
-
-      student.studentNumber = newNum;
-      student.sensorId = cleanSensorId;
+      // N° d'utilisateur et ID du capteur : non modifiables ici
       student.name = document.getElementById('editStudentName').value.trim() || `Utilisateur n°${student.studentNumber}`;
       const ageIn = parseInt(document.getElementById('editStudentAge').value, 10);
       if (!(ageIn >= 3 && ageIn <= 99)) { showToast('Âge invalide (3 à 99 ans).', 'error'); return; }
@@ -1313,10 +1312,6 @@
       }
 
       applyRestChoiceAfterSave(student, restValue);
-
-      if (cleanSensorId) {
-        registerMappingEntry(cleanSensorId, newNum);
-      }
 
       renderStudentsGrid();
       updateLiveChart();
@@ -1875,7 +1870,9 @@
 
         const rawName = device.name || 'Polar Sensor';
         const sensorId = extractSensorId(rawName);
+        const newSensor = mappedNumber(sensorId) === undefined;
         const studentNum = getStudentNumberForSensor(sensorId);
+        if (newSensor) { registerMappingEntry(sensorId, studentNum); renderMappingTable(); }   // inscrit dans la table d'association
 
         let student = state.students.find(s => s.sensorId === sensorId);
         if (!student) {
@@ -1937,7 +1934,8 @@
         updateLiveChart();
         updatePhysioFrame();
         closeConnectModal();
-        showToast(`Capteur ${sensorId} connecté (Utilisateur n°${studentNum}) !`, "success");
+        if (newSensor) showToast(`Nouveau capteur ${sensorId} connecté : n°${studentNum} attribué et ajouté à la table d'association.`, "success", 9000);
+        else showToast(`Capteur ${sensorId} connecté (Utilisateur n°${studentNum}) !`, "success");
 
       } catch (err) {
         console.error("Bluetooth connection error:", err);
@@ -1957,7 +1955,8 @@
     const ESH_REST_SEC = 300, ESH_READ_SEC = 30, ESH_DROP_BPM = 5;
     state.preSession = { active: false, seconds: 0, third: false };
 
-    // À la connexion d'un capteur : la FC de repos vient du profil (ou d'une saisie) ; le protocole se lance au bouton FC REPOS
+    // À la connexion d'un capteur : aucune saisie. Âge et FC de repos viennent du profil de l'utilisateur ; le protocole se lance au bouton FC REPOS
+    // (réglages toujours accessibles avec la roue dentée de la vignette)
     function beginRestMeasurement(student, restart) {
       if (student.restPhase && !restart) return;
       if (state.preSession.active && state.sessionPhase !== 'MAIN_SESSION') {   // protocole en cours : le capteur le rejoint
@@ -1965,7 +1964,6 @@
       } else {
         student.restPhase = student.fcRest > 0 ? 'manual' : 'waiting';
       }
-      if (!restart) openEditStudentModal(student.id);   // paramétrage à la connexion (âge, FC de repos)
       renderStudentsGrid();
       updatePhysioFrame();
     }
