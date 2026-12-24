@@ -695,7 +695,7 @@
     const PAIRING_HELP = "Si ce capteur a été mis à jour ou associé à Polar Flow récemment, oubliez-le dans les réglages Bluetooth de cet appareil, éteignez-le puis rallumez-le, et réessayez.";
     // Aide affichée quand la mémoire du capteur ne contient aucune session
     const EMPTY_SENSOR_HELP = "Elle a peut-être déjà été récupérée par Polar Flow : exportez-la en CSV depuis Flow, puis utilisez « Importer CSV ».";
-    const UNPROGRAMMED_HELP = "Ce capteur n'est pas programmé pour enregistrer la FC : les séances faites en mode enregistrement (LED verte) ne peuvent pas être lues ici. Exportez-les depuis Polar Flow (« Importer CSV »), puis programmez le capteur avec l'outil Mac.";
+    const UNPROGRAMMED_HELP = "Ce capteur n'est pas programmé pour enregistrer la FC : les séances faites en mode enregistrement (LED verte) ne peuvent pas être lues ici. Exportez-les depuis Polar Flow (« Importer CSV »), puis connectez le capteur en direct et cliquez sur « Programmer FC » dans sa vignette.";
     function emptySensorHelp(sensorId) { const p = (sensorInfo[sensorId] || {}).prog; return p && !sensorProgrammed(p) ? UNPROGRAMMED_HELP : EMPTY_SENSOR_HELP; }
 
     function extractSensorId(rawName) {
@@ -799,15 +799,16 @@
     function firmwareOutdated(fw) { return !!fw && cmpVersion(fw, latestFirmware()) < 0; }
 
     // ----- Programmation du capteur (ce qu'il enregistre en mode enregistrement, LED verte ; sans effet sur le mode direct, LED bleue) -----
-    // Lecture seule : commande officielle Polar « état du déclencheur » (0x07). Aucune mesure n'est démarrée, aucun réglage n'est modifié.
+    // Lecture : commande officielle Polar « état du déclencheur » (0x07). Aucune mesure n'est démarrée, aucun réglage n'est modifié.
     // Réponse : F0 07 type statut suite, puis mode (0 = désactivé, 1 = à l'allumage, 2 = au passage en mode enregistrement) et, pour chaque mesure,
     // état (1 = activée), type (2 = accéléromètre, 14 = FC) et, si elle est activée, longueur + réglages.
     function parseTrigger(b) {
-      const r = { mode: b[0], hr: false, acc: false, hz: null };
+      const r = { mode: b[0], hr: false, acc: false, hz: null, types: [] };
       if (!(r.mode <= 2)) throw new Error('mode inconnu');
       for (let i = 1; i + 1 < b.length;) {
         const on = b[i] === 1, type = b[i + 1] & 0x3F;
         i += 2;
+        r.types.push(type);
         if (!on) continue;
         const len = b[i] || 0, set = b.slice(i + 1, i + 1 + len);
         i += 1 + len;
@@ -816,40 +817,113 @@
       }
       return r;
     }
-    async function readSensorProgram(gatt) {
+    // Ouvre le canal de commande, exécute « work(send) » puis referme. send(octets) renvoie les données de la réponse.
+    const pmdQueue = new WeakMap();   // une seule série de commandes à la fois par capteur
+    function withSensorCommands(gatt, work) {
+      const next = (pmdQueue.get(gatt) || Promise.resolve()).catch(() => {}).then(() => runSensorCommands(gatt, work));
+      pmdQueue.set(gatt, next);
+      return next;
+    }
+    async function runSensorCommands(gatt, work) {
       const svc = await gatt.getPrimaryService(PMD_SERVICE);
       const cp = await svc.getCharacteristic(PMD_CONTROL), data = await svc.getCharacteristic(PMD_DATA);
-      let onCp = null, timer = null, acc = [];
-      try {
+      let wait = null;   // commande en attente de réponse
+      const onCp = e => {
+        const v = e.target.value, b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+        if (!wait || b.length < 4 || b[0] !== 0xF0 || b[1] !== wait.cmd) return;
+        if (b[3] !== 0) { const err = new Error('refusé par le capteur (code ' + b[3] + ')'); err.code = b[3]; wait.ko(err); return; }
+        wait.acc = wait.acc.concat(Array.from(b.slice(5)));
+        if (!b[4]) wait.ok(wait.acc);   // b[4] ≠ 0 : réponse en plusieurs morceaux, la suite arrive
+      };
+      const send = async bytes => {
+        let timer = null;
         const answer = new Promise((ok, ko) => {
+          wait = { cmd: bytes[0], acc: [], ok, ko };
           timer = setTimeout(() => ko(new Error('pas de réponse du capteur')), 5000);
-          onCp = e => {
-            const v = e.target.value, b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-            if (b.length < 4 || b[0] !== 0xF0 || b[1] !== 0x07) return;
-            if (b[3] !== 0) { ko(new Error('refusé par le capteur (code ' + b[3] + ')')); return; }
-            acc = acc.concat(Array.from(b.slice(5)));
-            if (b[4]) return;   // réponse en plusieurs morceaux : la suite arrive
-            if (!acc.length) { ko(new Error('réponse vide')); return; }
-            try { ok(parseTrigger(acc)); } catch (err) { ko(err); }
-          };
         });
         answer.catch(() => {});
-        cp.addEventListener('characteristicvaluechanged', onCp);
+        try { await cp.writeValue(new Uint8Array(bytes)); return await answer; }
+        finally { clearTimeout(timer); wait = null; }
+      };
+      cp.addEventListener('characteristicvaluechanged', onCp);
+      try {
         await cp.startNotifications();
         await data.startNotifications();   // les deux écoutes sont exigées par Polar avant une commande ; aucune mesure n'est lancée
-        await cp.writeValue(new Uint8Array([0x07]));
-        return await answer;
+        return await work(send);
       } finally {
-        clearTimeout(timer);
-        if (onCp) cp.removeEventListener('characteristicvaluechanged', onCp);
+        cp.removeEventListener('characteristicvaluechanged', onCp);
         try { await data.stopNotifications(); } catch (e) {}
         try { await cp.stopNotifications(); } catch (e) {}
       }
     }
+    const readTrigger = async send => parseTrigger(await send([0x07]));
+    function readSensorProgram(gatt) { return withSensorCommands(gatt, readTrigger); }
+
+    // Programmation en FC seule, même suite de commandes que Polar : mode « séance » (0x08), puis chaque mesure activée ou non (0x09).
+    // Le résultat renvoyé est toujours celui relu dans le capteur.
+    function writeSensorProgramHr(gatt) {
+      return withSensorCommands(gatt, async send => {
+        await send([0x08, 2]);
+        const now = await readTrigger(send);
+        if (!now.types.includes(14)) throw new Error('enregistrement de la FC non proposé par ce capteur');
+        for (const t of now.types) if (t !== 14) await send([0x09, 0, t]);
+        await send([0x09, 1, 14, 0]);
+        return readTrigger(send);
+      });
+    }
+    const programming = new Set();   // capteurs en cours de programmation
+    function programmedWithAcc(p) { return !!p && p.mode > 0 && p.acc; }
+    function canProgramHr(p) { return !!p && (!sensorProgrammed(p) || p.acc); }   // déjà en FC seule : rien à faire
+    function sensorSessionRunning() { return state.sessionPhase === 'MAIN_SESSION'; }
+    function closeProgramConfirm() { const m = document.getElementById('programHrModal'); if (m) m.remove(); }
+    function askProgramHr(sensorId) {
+      if (sensorSessionRunning()) { showToast('Terminez la session en cours avant de programmer un capteur.', 'info'); return; }
+      closeProgramConfirm();
+      const withAcc = programmedWithAcc((sensorInfo[sensorId] || {}).prog);
+      const m = document.createElement('div');
+      m.id = 'programHrModal';
+      m.className = 'fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4';
+      m.innerHTML = `<div class="glass-card w-full max-w-md rounded-2xl p-5 border border-slate-700 bg-slate-900" role="dialog" aria-modal="true">
+          <div class="text-sm font-bold text-slate-100">${withAcc ? 'Passer' : 'Programmer'} le capteur ${escHtml(sensorId)} en FC seule ?</div>
+          <p class="text-xs text-slate-300 mt-2 leading-relaxed">En mode enregistrement (LED verte), ${withAcc ? "il n'enregistrera plus l'accéléromètre, seulement la FC. Les séances déjà en mémoire ne sont pas effacées." : "il gardera la FC en mémoire pour l'appli."} Le mode direct ne change pas.</p>
+          <div class="flex gap-2 mt-4">
+            <button id="programHrOk" class="px-3 py-2 bg-amber-700 hover:bg-amber-600 text-white rounded-lg text-xs font-semibold transition">${withAcc ? 'Passer en FC seule' : 'Programmer'}</button>
+            <button onclick="closeProgramConfirm()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition">Annuler</button>
+          </div>
+        </div>`;
+      m.onclick = e => { if (e.target === m) closeProgramConfirm(); };
+      document.body.appendChild(m);
+      document.getElementById('programHrOk').onclick = () => { closeProgramConfirm(); programSensorHr(sensorId); };
+    }
+    async function programSensorHr(sensorId) {
+      if (programming.has(sensorId) || sensorSessionRunning()) return;
+      const st = state.students.find(x => x.sensorId === sensorId && !x.remote && !x.imported);
+      const gatt = st && st.btDevice && st.btDevice.gatt;
+      if (!gatt || !gatt.connected) { showToast(`Capteur ${escHtml(sensorId)} déconnecté : reconnectez-le puis recommencez.`, 'error'); return; }
+      programming.add(sensorId);
+      renderStudentsGrid();
+      let prog = null, error = null;
+      try { prog = await writeSensorProgramHr(gatt); }
+      catch (e) {
+        error = e;
+        console.warn('Programmation du capteur impossible', e);
+        try { prog = await readSensorProgram(gatt); } catch (e2) {}   // état réel du capteur après l'échec
+      }
+      sensorInfo[sensorId] = Object.assign({ fw: '', raw: {}, bat: null, at: Date.now() }, sensorInfo[sensorId], { prog });
+      try { localStorage.setItem(SENSOR_INFO_KEY, JSON.stringify(sensorInfo)); } catch (e) {}
+      programming.delete(sensorId);
+      renderStudentsGrid();
+      renderMappingTable();
+      if (!error && sensorProgrammed(prog) && !prog.acc) { showToast(`Capteur ${escHtml(sensorId)} programmé en FC seule (vérifié dans le capteur).`, 'success'); return; }
+      const why = error && error.code === 14 ? 'sa mémoire est pleine. Récupérez ses séances, videz-le, puis recommencez.'
+        : error && error.code === 13 ? 'il est en charge. Retirez-le du chargeur puis recommencez.'
+        : (error ? escHtml(error.message) + '.' : 'il n’a pas confirmé le réglage.') + ' Recommencez, ou utilisez l’outil Mac.';
+      showToast(`Programmation du capteur ${escHtml(sensorId)} impossible : ${why}`, 'error', 12000);
+    }
     function sensorProgrammed(p) { return !!p && p.mode > 0 && p.hr; }
     function sensorProgTitle(p) {
       if (!p) return 'Programmation non lue : reconnectez le capteur pour réessayer';
-      if (!p.mode || (!p.hr && !p.acc)) return "Non programmé : une séance faite en mode enregistrement (LED verte) ne sera pas retrouvée par l'appli. Le direct fonctionne normalement. À programmer avec l'outil Mac";
+      if (!p.mode || (!p.hr && !p.acc)) return "Non programmé : une séance faite en mode enregistrement (LED verte) ne sera pas retrouvée par l'appli. Le direct fonctionne normalement";
       const acc = 'accéléromètre' + (p.hz ? ` à ${p.hz} Hz` : '');
       if (!p.hr) return `Programmé en ${acc} seul : la FC ne sera pas enregistrée. À reprogrammer avec l'outil Mac`;
       return `Enregistre la FC${p.acc ? ' et l’' + acc : ' seule'} ${p.mode === 1 ? "dès l'allumage du capteur" : 'en mode enregistrement (LED verte)'}`;
@@ -895,6 +969,13 @@
 
     function sensorRawTxt(i) { const r = i.raw || {}; return escHtml(`Champs lus dans le capteur : logiciel ${r.logiciel || '--'}, firmware ${r.firmware || '--'}`); }
 
+    function programHrButton(sensorId, p) {
+      const busy = programming.has(sensorId);
+      if (!busy && !canProgramHr(p)) return '';
+      const off = busy;   // pendant une session, le clic affiche un message (askProgramHr)
+      return ` <button ${off ? 'disabled' : ''} onclick="event.stopPropagation(); askProgramHr('${escHtml(sensorId)}')" class="ml-1 text-[10px] font-sans font-semibold ${programmedWithAcc(p) ? 'text-slate-200 bg-slate-800 border-slate-600' : 'text-amber-300 bg-amber-500/15 border-amber-500/40'} border rounded px-1.5 py-0.5 ${off ? 'opacity-50 cursor-default' : (programmedWithAcc(p) ? 'hover:bg-slate-700' : 'hover:bg-amber-500/30')}" title="${busy ? 'Programmation en cours' : programmedWithAcc(p) ? "Ne plus enregistrer l'accéléromètre en mode enregistrement (LED verte), seulement la FC" : 'Programmer ce capteur pour enregistrer la FC seule en mode enregistrement (LED verte)'}">${busy ? 'Programmation…' : (programmedWithAcc(p) ? 'FC seule' : 'Programmer FC')}</button>`;
+    }
+
     function sensorInfoLineHtml(student) {
       const i = !student.remote && !student.imported && sensorInfo[student.sensorId];
       if (!i) return '';
@@ -904,7 +985,7 @@
                 · <span class="${old ? 'text-amber-300' : ''}">${i.fw ? 'v' + escHtml(i.fw) : 'version --'}${old ? ' à mettre à jour' : ''}</span>
               </div>
               <div class="text-[10px] font-mono text-slate-400 truncate mt-0.5">
-                <span class="${i.prog && !sensorProgrammed(i.prog) ? 'text-amber-300' : ''}" title="${sensorProgTitle(i.prog)}">Programmation : ${sensorProgHtml(i.prog)}</span>
+                <span class="${i.prog && !sensorProgrammed(i.prog) ? 'text-amber-300' : ''}" title="${sensorProgTitle(i.prog)}">Programmation : ${sensorProgHtml(i.prog)}</span>${programHrButton(student.sensorId, i.prog)}
               </div>`;
     }
 
