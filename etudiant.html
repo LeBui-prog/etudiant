@@ -569,7 +569,7 @@
       };
       const g1 = gauge('Session', fmtUnits(session), session,
         { label: 'Activité physique', sec: ap, color: C.ap, strong: true, h: 46 },
-        { label: 'Activité sédentaire', sec: sed, color: C.sed, h: 46 },
+        { label: 'Intensité très faible', sec: sed, color: C.sed, h: 46 },
         '% de la durée de session');
       const g2 = gauge('Activité physique', fmtUnits(ap), ap,
         { label: 'APMV', sec: apmv, color: C.apmv, strong: true, h: 46 },
