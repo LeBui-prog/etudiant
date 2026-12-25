@@ -732,7 +732,7 @@
       const known = mappedNumber(sensorId);
       if (known !== undefined) return known;
       // Capteur inconnu : numéro à la suite des n° existants (table d'association et capteurs connectés).
-      // Groupe ordinaire : parmi 1 à 40 ; groupe de capteurs dédiés : à partir de 41.
+      // Groupe mutualisé : parmi 1 à 40 ; groupe dédié : à partir de 41.
       const used = new Set(state.students.map(s => Number(s.studentNumber)).concat(Object.values(state.sensorMapping).map(Number)).filter(n => n > 0));
       const after = Math.max(GROUP_SIZE_MAX, ...used) + 1;
       if (dbState.teacher && isDedicated(curGroupDoc())) return after;
@@ -3401,7 +3401,7 @@
     function profGroup(p) { return (p && p.group) || DEFAULT_GROUP; }
 
     // ===== Utilisateurs affichés dans un groupe =====
-    // Groupe : n° 1 à size (20 par défaut, 40 au plus). Groupe de capteurs dédiés (dedicated) : n° 41 et plus, un capteur par personne.
+    // Groupe mutualisé : n° 1 à size (20 par défaut, 40 au plus). Groupe dédié (dedicated) : n° 41 et plus, un capteur par personne.
     // shown = n° ajoutés ; hidden = n° masqués.
     // Masquer ne supprime rien : profil, sessions et QR sont conservés.
     const GROUP_SIZE_DEFAULT = 20, GROUP_SIZE_MAX = 40, DEDICATED_START = GROUP_SIZE_MAX + 1;
@@ -3440,7 +3440,7 @@
     // Capteur connecté pour la première fois : son n° est affiché dans le groupe actif seulement (au-delà du nombre d'utilisateurs)
     function showNewNumInGroup(num) {
       const g = curGroupDoc();
-      if (Number(num) >= DEDICATED_START && !isDedicated(g)) return;   // n° dédié : jamais dans un groupe ordinaire
+      if (Number(num) >= DEDICATED_START && !isDedicated(g)) return;   // n° dédié : jamais dans un groupe mutualisé
       if (dbState.teacher && g && !isShownNum(num)) setNumsShown([Number(num)], true);
     }
     // Nouveau nombre d'utilisateurs : les n° entre l'ancienne et la nouvelle limite suivent ce choix
@@ -3922,6 +3922,7 @@
       return `<div class="flex flex-wrap items-center gap-2 bg-slate-900/60 border border-sky-500/40 rounded-lg p-2">
           <span class="text-[11px] font-semibold text-sky-200">Groupe actif</span>
           <select onchange="switchGroup(this.value)" class="bg-slate-950 border border-sky-500/50 rounded-lg py-1.5 text-xs text-slate-100">${opts}</select>
+          ${groupTypeHtml()}
           <button onclick="newGroup()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">+ Nouveau groupe</button>
           <button onclick="renameGroup()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Renommer</button>
           <button onclick="openGroupAction('pause')" class="${btn} bg-slate-800 hover:bg-slate-700 text-amber-200">⏸ Pause / réactiver…</button>
@@ -4213,21 +4214,11 @@
           <span class="text-[11px] text-slate-400">Réglages du groupe</span>
           <select id="settingsGroup" onchange="openSettingsModal(this.value)" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-100">${opts}</select>
         </div>
-        <label class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60 cursor-pointer">
-          <span><span class="block text-sm font-semibold text-slate-100">Type de groupe</span>
-            <span class="block text-[11px] text-slate-400 leading-snug">Classe : capteurs n° 1 à ${GROUP_SIZE_MAX}, partagés entre les groupes. Dédiés : un capteur par personne, à partir du n° ${DEDICATED_START}, absent des autres groupes.</span></span>
-          <span class="shrink-0 flex items-center gap-2 text-[11px]">
-            <input type="checkbox" id="settingsDedicated" ${isDedicated(g) ? 'checked' : ''} onchange="paintModeSwitch(this); paintSizeBox()" class="hidden">
-            <span data-sw="off">Classe</span>
-            <span data-sw="track" style="position:relative;width:44px;height:24px;border-radius:99px;display:inline-block;transition:background .2s"><span data-sw="knob" style="position:absolute;top:2px;width:20px;height:20px;border-radius:99px;background:#fff;transition:left .2s"></span></span>
-            <span data-sw="on">Dédiés</span>
-          </span>
-        </label>
-        <label id="settingsSizeBox" class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60">
+        ${isDedicated(g) ? '' : `<label id="settingsSizeBox" class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60">
           <span><span class="block text-sm font-semibold text-slate-100">Nombre d'utilisateurs</span>
             <span class="block text-[11px] text-slate-400 leading-snug">Le groupe affiche les n° 1 à ce nombre (${GROUP_SIZE_DEFAULT} par défaut, ${GROUP_SIZE_MAX} au plus). Pour afficher ou masquer un n° en particulier : page Membres.</span></span>
           <input type="number" id="settingsSize" min="1" max="${GROUP_SIZE_MAX}" value="${groupSize(g)}" class="shrink-0 w-20 bg-slate-950 border border-slate-700 rounded-lg p-2 text-sm text-slate-100 font-mono text-center">
-        </label>
+        </label>`}
         <label class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60 cursor-pointer">
           <span><span class="block text-sm font-semibold text-slate-100">Mode de l'espace Suivi</span>
             <span class="block text-[11px] text-slate-400 leading-snug">Classique : médailles et jours actifs. Niveaux : défis hebdomadaires du niveau 1 (chocolat) au niveau 4 (or).</span></span>
@@ -4248,12 +4239,6 @@
         </div>`;
       showPage('settings');
       const sw = document.querySelector('#settingsBody input[data-set="levels"]'); if (sw) paintModeSwitch(sw);
-      paintModeSwitch(document.getElementById('settingsDedicated')); paintSizeBox();
-    }
-    // Groupe de capteurs dédiés : le nombre d'utilisateurs ne sert pas
-    function paintSizeBox() {
-      const off = document.getElementById('settingsDedicated').checked, box = document.getElementById('settingsSizeBox');
-      box.style.opacity = off ? .4 : 1; document.getElementById('settingsSize').disabled = off;
     }
     // Interrupteur Classique / Niveaux (mode de l'espace Suivi des utilisateurs)
     function paintModeSwitch(c) {
@@ -4308,8 +4293,7 @@
       const g = dbState.groups.find(x => x.id === settingsGid); if (!g) return;
       const settings = { ...SETTINGS_DEFAULT };
       document.querySelectorAll('#settingsBody input[data-set]').forEach(c => { settings[c.dataset.set] = c.checked; });
-      const size = parseInt(document.getElementById('settingsSize').value, 10);
-      const dedicated = document.getElementById('settingsDedicated').checked;
+      const dedicated = isDedicated(g), size = dedicated ? 0 : parseInt(document.getElementById('settingsSize').value, 10);
       if (!dedicated && !(size >= 1 && size <= GROUP_SIZE_MAX)) { showToast(`Nombre d'utilisateurs invalide (1 à ${GROUP_SIZE_MAX}).`, 'error'); return; }
       let up = {};
       if (!dedicated && size !== groupSize(g)) {
@@ -4321,7 +4305,6 @@
         if (vis.length && !confirm(`${vis.length} utilisateur(s) du groupe « ${g.name} » seront masqués : ${list(vis)}.\n\nRien n'est supprimé : leurs sessions et leurs QR sont conservés.`)) return;
         up = c.up;
       }
-      if (dedicated !== isDedicated(g)) up.dedicated = dedicated;
       try {
         await fbDb.collection('groups').doc(g.id).update({ settings, ...up });
         g.settings = settings; Object.assign(g, up);
@@ -4533,17 +4516,80 @@
       if (currentPage === 'sessions') await openSessionsModal();
       else if (currentPage === 'teams') await openTeamsModal();
     }
-    async function newGroup() {
-      const name = (prompt('Nom du nouveau groupe (ex. L1-G2, TD3, Personnel) :') || '').trim();
-      if (!name) return;
-      if (dbState.groups.some(g => g.name.toLowerCase() === name.toLowerCase())) { showToast('Ce nom de groupe existe déjà.', 'info'); return; }
+    // Fenêtre « Nouveau groupe » : nom, type (mutualisé par défaut, ou dédié) et nombre d'utilisateurs
+    const GROUP_TYPES = [
+      { ded: false, label: 'Mutualisé', txt: `Capteurs n° 1 à ${GROUP_SIZE_MAX}, partagés entre les groupes` },
+      { ded: true, label: 'Dédié', txt: `Un capteur par personne, à partir du n° ${DEDICATED_START}` }
+    ];
+    function groupTypeLabel(g) { return GROUP_TYPES.find(t => t.ded === isDedicated(g)).label; }
+    function closeGroupForm() { const m = document.getElementById('groupFormModal'); if (m) m.remove(); }
+    function pickGroupType(ded) {
+      const m = document.getElementById('groupFormModal');
+      m.dataset.ded = ded ? '1' : '';
+      m.querySelectorAll('[data-type]').forEach(b => {
+        const on = (b.dataset.type === '1') === ded;
+        b.setAttribute('aria-pressed', on);
+        b.style.borderColor = on ? '#38bdf8' : '#334155'; b.style.background = on ? '#0c2a40' : 'transparent';
+      });
+      const box = document.getElementById('groupFormSizeBox'); if (box) box.classList.toggle('hidden', ded);
+    }
+    // edit = groupe dont on change seulement le type (possible tant qu'il n'a aucun utilisateur)
+    function openGroupForm(edit) {
+      closeGroupForm();
+      const inp = 'bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 text-sm focus:outline-none focus:border-polar-500';
+      const m = document.createElement('div');
+      m.id = 'groupFormModal';
+      m.className = 'fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4';
+      m.innerHTML = `<form novalidate class="glass-card w-full max-w-md rounded-2xl p-5 border border-slate-700 bg-slate-900 space-y-3" role="dialog" aria-modal="true">
+          <div class="text-sm font-bold text-slate-100">${edit ? `Type du groupe « ${escHtml(edit.name)} »` : 'Nouveau groupe'}</div>
+          ${edit ? '' : `<label class="block text-[11px] text-slate-400">Nom du groupe<input id="groupFormName" type="text" maxlength="40" placeholder="ex. L1-G2, TD3, Personnel" class="${inp} w-full mt-1"></label>`}
+          <div><div class="text-[11px] text-slate-400 mb-1">Type de groupe</div>
+            <div class="grid grid-cols-2 gap-2">${GROUP_TYPES.map(t => `<button type="button" data-type="${t.ded ? 1 : ''}" onclick="pickGroupType(${t.ded})" class="text-left border rounded-lg p-2.5 transition"><span class="block text-xs font-semibold text-slate-100">${t.label}</span><span class="block text-[11px] text-slate-400 leading-snug">${t.txt}</span></button>`).join('')}</div></div>
+          ${edit ? '' : `<label id="groupFormSizeBox" class="block text-[11px] text-slate-400">Nombre d'utilisateurs (${GROUP_SIZE_MAX} au plus)<br><input id="groupFormSize" type="number" min="1" max="${GROUP_SIZE_MAX}" value="${GROUP_SIZE_DEFAULT}" class="${inp} w-20 mt-1 font-mono text-center"></label>`}
+          <p id="groupFormError" class="text-[11px] text-rose-300" aria-live="polite"></p>
+          <div class="flex gap-2">
+            <button type="submit" class="px-3 py-2 bg-polar-600 hover:bg-polar-500 text-white rounded-lg text-xs font-semibold transition">${edit ? 'Enregistrer' : 'Créer'}</button>
+            <button type="button" onclick="closeGroupForm()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold transition">Annuler</button>
+          </div>
+        </form>`;
+      m.onclick = e => { if (e.target === m) closeGroupForm(); };
+      m.onkeydown = e => { if (e.key === 'Escape') closeGroupForm(); };
+      document.body.appendChild(m);
+      pickGroupType(isDedicated(edit));
+      m.querySelector('form').onsubmit = e => { e.preventDefault(); if (edit) saveGroupType(edit); else createGroup(); };
+      const first = document.getElementById('groupFormName'); if (first) first.focus();
+    }
+    function newGroup() { openGroupForm(null); }
+    async function createGroup() {
+      const err = t => { document.getElementById('groupFormError').textContent = t; };
+      const ded = document.getElementById('groupFormModal').dataset.ded === '1';
+      const name = document.getElementById('groupFormName').value.trim().slice(0, 40), size = parseInt(document.getElementById('groupFormSize').value, 10);
+      if (!name) { err('Donnez un nom au groupe.'); return; }
+      if (dbState.groups.some(g => g.name.toLowerCase() === name.toLowerCase())) { err('Ce nom de groupe existe déjà.'); return; }
+      if (!ded && !(size >= 1 && size <= GROUP_SIZE_MAX)) { err(`Nombre d'utilisateurs invalide (1 à ${GROUP_SIZE_MAX}).`); return; }
       try {
-        const id = 'g' + Date.now();
-        const g = { name: name.slice(0, 40), createdAt: Date.now() };
+        const id = 'g' + Date.now(), g = { name, createdAt: Date.now(), ...(ded ? { dedicated: true } : { size }) };
         await fbDb.collection('groups').doc(id).set(g);
         dbState.groups.push({ id, ...g });
+        closeGroupForm();
         await switchGroup(id);
       } catch (e) { showToast('Création impossible : ' + (e.code || e.message), 'error'); }
+    }
+    async function saveGroupType(g) {
+      const ded = document.getElementById('groupFormModal').dataset.ded === '1';
+      try {
+        await refreshProfilesQuietly();
+        if (groupHasUsers(g)) { closeGroupForm(); renderDbModal(); showToast('Ce groupe a déjà des utilisateurs : son type ne peut plus changer.', 'info'); return; }
+        if (ded !== isDedicated(g)) await saveGroupView(g, { dedicated: ded, hidden: [], shown: [] });
+        closeGroupForm(); renderDbModal(); renderUserRail();
+        showToast(`Groupe « ${escHtml(g.name)} » : ${groupTypeLabel(g).toLowerCase()}.`, 'success');
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
+    }
+    function groupHasUsers(g) { return dbState.allProfiles.some(p => profGroup(p) === g.id); }
+    // Type rappelé à côté du groupe actif ; modifiable seulement tant que le groupe n'a aucun utilisateur
+    function groupTypeHtml() {
+      const g = curGroupDoc(); if (!g) return '';
+      return `<span class="text-[11px] text-slate-400">Type : <span class="text-slate-200 font-semibold">${groupTypeLabel(g)}</span>${groupHasUsers(g) ? '' : ` <button onclick="openGroupForm(curGroupDoc())" class="underline hover:text-slate-200" title="Possible tant que le groupe n'a aucun utilisateur">modifier</button>`}</span>`;
     }
     async function renameGroup() {
       const id = curGroup();
