@@ -114,7 +114,8 @@
       { key: 'ecolier', label: 'Écolier', opps: [...OPP_BASE, 'apq', 'eps', 'usep'] },
       { key: 'collegien', label: 'Collégien', opps: [...OPP_BASE, 'eps', 'unss'] },
       { key: 'lyceen', label: 'Lycéen', opps: [...OPP_BASE, 'eps', 'unss'] },
-      { key: 'actif', label: 'Vie active', opps: [...OPP_BASE, 'suaps'] }
+      { key: 'actif', label: 'Vie active', opps: [...OPP_BASE, 'suaps'] },
+      { key: 'senior', label: 'Sénior', opps: [...OPP_BASE] }
     ];
     function statusOf(p) { return STATUSES.find(s => s.key === (p && p.status)) || STATUSES[0]; }
     // Opportunités communes à tous les profils donnés (un seul profil : celles de son statut)

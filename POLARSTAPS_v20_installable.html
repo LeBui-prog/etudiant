@@ -3797,7 +3797,7 @@
 
     // ===== Statut (étudiant, collégien…) : celui du groupe, modifiable pour un utilisateur particulier =====
     // Âge donné à un nouvel utilisateur selon son statut (à corriger ensuite dans Membres ou « Mon profil »)
-    const DEFAULT_AGES = { ecolier: 8, collegien: 12, lyceen: 15, etudiant: 18, actif: 30 };
+    const DEFAULT_AGES = { ecolier: 8, collegien: 12, lyceen: 15, etudiant: 18, actif: 30, senior: 65 };
     function groupStatus(id) { return statusOf(dbState.groups.find(x => x.id === id)).key; }
     function statusOptionsHtml(k) { return STATUSES.map(s => `<option value="${s.key}" ${s.key === k ? 'selected' : ''}>${s.label}</option>`).join(''); }
     async function applyGroupStatus(key) {
@@ -4594,7 +4594,8 @@
       { key: 'ecolier', label: 'Écolier', opps: [...OPP_BASE, 'apq', 'eps', 'usep'] },
       { key: 'collegien', label: 'Collégien', opps: [...OPP_BASE, 'eps', 'unss'] },
       { key: 'lyceen', label: 'Lycéen', opps: [...OPP_BASE, 'eps', 'unss'] },
-      { key: 'actif', label: 'Vie active', opps: [...OPP_BASE, 'suaps'] }
+      { key: 'actif', label: 'Vie active', opps: [...OPP_BASE, 'suaps'] },
+      { key: 'senior', label: 'Sénior', opps: [...OPP_BASE] }
     ];
     function statusOf(p) { return STATUSES.find(s => s.key === (p && p.status)) || STATUSES[0]; }
     // Opportunités communes à tous les profils donnés (un seul profil : celles de son statut)
