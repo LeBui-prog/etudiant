@@ -1054,6 +1054,7 @@
 
       const cleanId = extractSensorId(rawSensorId);
       registerMappingEntry(cleanId, num);
+      showNewNumInGroup(num);
       sensorInput.value = '';
       numInput.value = '';
       renderMappingTable();
@@ -3408,11 +3409,17 @@
     function curGroupDoc() { return dbState.groups.find(x => x.id === curGroup()); }
     function groupSize(g) { return g && g.size > 0 ? Math.min(g.size, GROUP_SIZE_MAX) : GROUP_SIZE_DEFAULT; }
     function isDedicated(g) { return !!(g && g.dedicated); }
+    // n° 41 et plus déjà placé dans un autre groupe, ou à choisir à la main parce qu'il existe plusieurs groupes dédiés
+    function dedicatedElsewhere(num, g) {
+      const others = dbState.groups.filter(x => x.id !== g.id && isDedicated(x));
+      return others.length > 0 || dbState.allProfiles.some(p => Number(p.num) === num && profGroup(p) !== g.id);
+    }
     function mappedNums() { return [...new Set(Object.values(state.sensorMapping).map(Number).filter(n => n > 0))]; }
     function isShownNum(num) {
       const g = curGroupDoc(); num = Number(num);
       if (!dbState.teacher || !g) return true;
       if ((g.hidden || []).includes(num)) return false;
+      if (isDedicated(g) && num >= DEDICATED_START && mappedNums().includes(num) && !dedicatedElsewhere(num, g)) return true;   // n° de la table d'association pas encore placé ailleurs
       return (!isDedicated(g) && num <= groupSize(g)) || (g.shown || []).includes(num) || !!dbState.profiles[num];   // un utilisateur déjà créé reste affiché tant qu'on ne le masque pas
     }
     // Tous les n° que l'on peut afficher dans le groupe actif
@@ -3437,11 +3444,24 @@
         if (lent.length) showToast(`Capteur prêté : marquez-le d'abord rendu pour masquer le n°${lent.join(', n°')}.`, 'info', 7000);
       } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
     }
-    // Capteur connecté pour la première fois : son n° est affiché dans le groupe actif seulement (au-delà du nombre d'utilisateurs)
-    function showNewNumInGroup(num) {
-      const g = curGroupDoc();
-      if (Number(num) >= DEDICATED_START && !isDedicated(g)) return;   // n° dédié : jamais dans un groupe mutualisé
-      if (dbState.teacher && g && !isShownNum(num)) setNumsShown([Number(num)], true);
+    // Nouveau n° (capteur connecté pour la première fois, ou ajouté dans la table d'association) : où l'afficher ?
+    // n° 1 à 40 : dans le groupe actif. n° 41 et plus : dans le groupe dédié actif, sinon dans l'unique groupe dédié ;
+    // s'il est déjà affiché ou utilisé dans un groupe dédié, rien ne change.
+    async function showNewNumInGroup(num) {
+      num = Number(num);
+      if (!dbState.teacher) return;
+      let g = curGroupDoc();
+      if (num >= DEDICATED_START) {
+        const ded = dbState.groups.filter(isDedicated);
+        if (dbState.allProfiles.some(p => Number(p.num) === num) || ded.some(x => (x.shown || []).includes(num))) return;
+        if (!isDedicated(g)) g = ded.length === 1 ? ded[0] : null;
+      } else if (isDedicated(g) || isShownNum(num)) return;
+      if (!g) return;
+      try {
+        await saveGroupView(g, { shown: [...new Set([...(g.shown || []), num])].sort((a, b) => a - b), hidden: (g.hidden || []).filter(n => n !== num) });
+        renderDbModal(); renderUserRail();
+        if (g.id !== curGroup()) showToast(`Utilisateur n°${num} ajouté au groupe « ${escHtml(g.name)} ».`, 'success');
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
     }
     // Nouveau nombre d'utilisateurs : les n° entre l'ancienne et la nouvelle limite suivent ce choix
     function groupSizeChange(g, size) {
