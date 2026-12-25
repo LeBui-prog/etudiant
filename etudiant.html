@@ -216,6 +216,8 @@
       const fcr = Math.max(10, fcMax - fcRest);
       return { fcMax, fcr, t: { Z1: Math.round(fcr * 0.2 + fcRest), Z2: Math.round(fcr * 0.4 + fcRest), Z3: Math.round(fcr * 0.6 + fcRest), Z4: Math.round(fcr * 0.85 + fcRest), Z5: fcMax } };
     }
+    // Bornes de FC des 5 zones (incluses, identiques au calcul) : « ≤ 93 », « 94 – 114 », …, « ≥ 161 »
+    function zoneBounds(t) { return [`≤ ${t.Z1 - 1}`, `${t.Z1} – ${t.Z2 - 1}`, `${t.Z2} – ${t.Z3 - 1}`, `${t.Z3} – ${t.Z4 - 1}`, `≥ ${t.Z4}`]; }
     function zoneIndex(t, hr) { if (!t) return 0; if (hr < t.Z1) return 0; if (hr < t.Z2) return 1; if (hr < t.Z3) return 2; if (hr < t.Z4) return 3; return 4; }
 
     // --- démarrage ---
@@ -625,6 +627,7 @@
         <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800 text-center">
           <div class="text-[10px] font-medium" style="color:${z.color}">Z${k + 1} ${z.label}</div>
           <div class="font-bold text-sm whitespace-nowrap">${fmtUnits(r.z[k])}</div>
+          ${r.th.t ? `<div class="font-mono text-[10px] text-slate-400 whitespace-nowrap">${zoneBounds(r.th.t)[k]} bpm</div>` : ''}
         </div>`).join('');
       const el = document.getElementById('bilan');
       el.innerHTML = `
@@ -1428,7 +1431,7 @@
     // Zones d'intensité personnelles (méthode de la FC de réserve) : affichées seulement si la FC de repos est connue
     function profileZonesHtml(age, rest, fcMax) {
       const t = rest ? thresholds(age, rest, fcMax).t : null;
-      const ranges = t ? [`≤ ${t.Z1 - 1}`, `${t.Z1} – ${t.Z2 - 1}`, `${t.Z2} – ${t.Z3 - 1}`, `${t.Z3} – ${t.Z4 - 1}`, `≥ ${t.Z4}`] : null;   // bornes incluses, identiques au calcul
+      const ranges = t ? zoneBounds(t) : null;   // bornes incluses, identiques au calcul
       const cells = ZONES.map((z, k) => `
         <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-2 text-center" style="border-top:3px solid ${z.color}">
           <div class="text-[10px] font-semibold leading-tight" style="color:${z.color}">Z${k + 1}<br>${z.label}</div>

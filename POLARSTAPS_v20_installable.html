@@ -1110,6 +1110,9 @@
       };
     }
 
+    // Bornes de FC des 5 zones (incluses, identiques au calcul) : « ≤ 93 », « 94 – 114 », …, « ≥ 161 »
+    function zoneBounds(t) { return [`≤ ${t.Z1 - 1}`, `${t.Z1} – ${t.Z2 - 1}`, `${t.Z2} – ${t.Z3 - 1}`, `${t.Z3} – ${t.Z4 - 1}`, `≥ ${t.Z4}`]; }
+
     function getKarvonenZone(student, hr) {
       if (!student.thresholds || !student.fcRest || student.fcRest <= 0) {
         return ZONES[0];
@@ -2352,10 +2355,10 @@
         const prof = dbState.profiles ? dbState.profiles[student.studentNumber] : null;
         const when = student.startEpoch ? new Date(student.startEpoch) : null;
         const durSec = hrs.length;
-        const cell = (l, v, col) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg px-2 py-1.5 text-center min-w-0"><div class="text-[10px] truncate" style="color:${col || '#94a3b8'}">${l}</div><div class="font-mono font-bold text-sm text-slate-100 truncate">${v}</div></div>`;
+        const cell = (l, v, col, sub) => `<div class="bg-slate-950/60 border border-slate-800 rounded-lg px-2 py-1.5 text-center min-w-0"><div class="text-[10px] truncate" style="color:${col || '#94a3b8'}">${l}</div><div class="font-mono font-bold text-sm text-slate-100 truncate">${v}</div>${sub ? `<div class="font-mono text-[10px] text-slate-400 truncate">${sub}</div>` : ''}</div>`;
         const zoneCells = noRest
           ? ''   // message « Bilan par zones indisponible » affiché à côté de la courbe
-          : `<div class="grid gap-1.5" style="grid-template-columns:repeat(5,minmax(0,1fr))">${cell('Z1 Très faible', formatZone(student.zonesTime.Z1), '#94a3b8')}${cell('Z2 Faible', formatZone(student.zonesTime.Z2), '#60a5fa')}${cell('Z3 Modérée', formatZone(student.zonesTime.Z3), '#34d399')}${cell('Z4 Forte', formatZone(student.zonesTime.Z4), '#fbbf24')}${cell('Z5 Très forte', formatZone(student.zonesTime.Z5), '#fb7185')}</div>`;
+          : `<div class="grid gap-1.5" style="grid-template-columns:repeat(5,minmax(0,1fr))">${[['Z1 Très faible', '#94a3b8'], ['Z2 Faible', '#60a5fa'], ['Z3 Modérée', '#34d399'], ['Z4 Forte', '#fbbf24'], ['Z5 Très forte', '#fb7185']].map(([l, col], k) => cell(l, formatZone(student.zonesTime['Z' + (k + 1)]), col, student.thresholds ? zoneBounds(student.thresholds)[k] + ' bpm' : '')).join('')}</div>`;
 
         card.innerHTML = `
           <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800 pb-2">
