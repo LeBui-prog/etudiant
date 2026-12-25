@@ -3703,6 +3703,19 @@
         ? `<button onclick="toggleLoan(${num})" class="${base} border-slate-100 bg-slate-100 text-slate-900 font-semibold hover:bg-white" title="Capteur prêté le ${loanDay(p.loanAt, true)} : cliquer pour le marquer rendu">${icon('#c2410c')}Prêté · ${loanDay(p.loanAt)}</button>`
         : `<button onclick="toggleLoan(${num})" class="${base} border-slate-600 text-slate-200 hover:bg-slate-800" title="Capteur disponible : cliquer pour le marquer prêté">${icon('#34d399')}Disponible</button>`;
     }
+    // Interrupteur du groupe : à gauche = tous rendus, à droite = tous prêtés, au milieu = une partie seulement.
+    // Les capteurs non disponibles (prêtés dans un autre groupe) ne comptent pas.
+    function loanSwitchHtml() {
+      const m = loanMembers().filter(p => isLoaned(p) || !loanedElsewhere(p.num)), on = m.filter(isLoaned).length;
+      const st = !on ? 'off' : (on === m.length ? 'on' : 'mixed');
+      const lbl = (txt, v, act) => `<button onclick="setGroupLoans(${v})" class="text-xs transition ${act ? 'text-slate-100 font-semibold' : 'text-slate-400 hover:text-slate-200'}">${txt}</button>`;
+      return `<span class="inline-flex items-center gap-2">
+          ${lbl('Tous rendus', false, st === 'off')}
+          <button role="switch" aria-checked="${st === 'mixed' ? 'mixed' : st === 'on'}" aria-label="Prêt des capteurs de tout le groupe" onclick="setGroupLoans(${st !== 'on'})" title="${st === 'on' ? 'Tous prêtés : cliquer pour tout marquer rendu' : (st === 'off' ? 'Aucun prêté : cliquer pour tout marquer prêté' : 'Une partie est prêtée : cliquer pour tout marquer prêté, ou choisir « Tous rendus »')}"
+            class="relative inline-block rounded-full transition" style="width:44px;height:24px;background:${st === 'on' ? '#c2410c' : (st === 'mixed' ? '#7c4a2d' : '#334155')}"><span class="absolute rounded-full bg-white transition-all" style="width:18px;height:18px;top:3px;left:${st === 'on' ? 23 : (st === 'mixed' ? 13 : 3)}px"></span></button>
+          ${lbl('Tous prêtés', true, st === 'on')}
+        </span>`;
+    }
     function loanCountHtml() {
       const m = loanMembers(), on = m.filter(isLoaned).length, off = m.filter(p => !isLoaned(p) && loanedElsewhere(p.num)).length;
       return `${on} prêté(s) · ${m.length - on - off} disponible(s) · ${off} non disponible(s)`;
@@ -3852,8 +3865,7 @@
           </span>
           <span class="w-full flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2">
             <span class="text-[11px] font-semibold text-sky-200">Prêt des capteurs du groupe</span>
-            <button onclick="setGroupLoans(true)" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Tout marquer prêté</button>
-            <button onclick="setGroupLoans(false)" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Tout marquer rendu</button>
+            ${loanSwitchHtml()}
             <span class="text-[11px] text-slate-400">${loanCountHtml()}</span>
           </span>
         </div>`;
