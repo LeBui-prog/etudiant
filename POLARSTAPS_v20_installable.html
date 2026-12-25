@@ -3691,11 +3691,21 @@
     }
 
     // ===== Prêt des capteurs : « loanAt » (date du prêt) dans le profil ; absent ou 0 = capteur non prêté =====
+    // 3 états : prêté (à cet utilisateur), non disponible (même capteur prêté dans un autre groupe), disponible
     function isLoaned(p) { return !!p && p.loanAt > 0; }
+    const loanDay = (at, long) => new Date(at).toLocaleDateString('fr-FR', long ? undefined : { day: '2-digit', month: '2-digit' });
     function loanCellHtml(num, p) {
+      const icon = color => `<i data-lucide="watch" class="w-4 h-4" style="color:${color}"></i>`, base = 'inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs border transition';
+      const other = isLoaned(p) ? null : loanedElsewhere(num);
+      if (other) return `<button onclick="toggleLoan(${num})" class="${base} border-dashed border-slate-700 text-slate-500 cursor-not-allowed" title="Capteur prêté le ${loanDay(other.loanAt, true)} à l'utilisateur n°${num} du groupe « ${escHtml(loanGroupName(other))} »">${icon('#fb7185')}Non disponible · ${escHtml(loanGroupName(other))}</button>`;
       if (!p) return '<span class="text-slate-500" title="Créez d\'abord le QR de cet utilisateur">--</span>';
-      const on = isLoaned(p), d = on ? new Date(p.loanAt) : null;
-      return `<button onclick="toggleLoan(${num})" aria-pressed="${on}" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs transition ${on ? 'bg-slate-100 text-slate-900 font-semibold hover:bg-white' : 'text-slate-400 hover:bg-slate-800'}" title="${on ? 'Capteur prêté le ' + d.toLocaleDateString('fr-FR') + ' : cliquer pour le marquer rendu' : 'Capteur non prêté : cliquer pour le marquer prêté'}"><i data-lucide="${on ? 'watch' : 'package'}" class="w-3.5 h-3.5"></i>${on ? 'Prêté · ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : 'Non prêté'}</button>`;
+      return isLoaned(p)
+        ? `<button onclick="toggleLoan(${num})" class="${base} border-slate-100 bg-slate-100 text-slate-900 font-semibold hover:bg-white" title="Capteur prêté le ${loanDay(p.loanAt, true)} : cliquer pour le marquer rendu">${icon('#c2410c')}Prêté · ${loanDay(p.loanAt)}</button>`
+        : `<button onclick="toggleLoan(${num})" class="${base} border-slate-600 text-slate-200 hover:bg-slate-800" title="Capteur disponible : cliquer pour le marquer prêté">${icon('#34d399')}Disponible</button>`;
+    }
+    function loanCountHtml() {
+      const m = loanMembers(), on = m.filter(isLoaned).length, off = m.filter(p => !isLoaned(p) && loanedElsewhere(p.num)).length;
+      return `${on} prêté(s) · ${m.length - on - off} disponible(s) · ${off} non disponible(s)`;
     }
     // Utilisateurs du groupe affichés dans la table et ayant un profil
     function loanMembers() {
@@ -3715,10 +3725,10 @@
       await refreshProfilesQuietly();
       const p = dbState.profiles[num]; if (!p) return;
       try {
-        if (isLoaned(p)) { await saveLoans([[p, 0]]); showToast(`Capteur n°${num} rendu.`, 'success'); return; }
+        if (isLoaned(p)) { await saveLoans([[p, 0]]); showToast(`Capteur n°${num} rendu : de nouveau disponible.`, 'success'); return; }
         const other = loanedElsewhere(num);
-        if (other && !confirm(`Le capteur n°${num} est déjà prêté dans le groupe « ${loanGroupName(other)} ».\n\nOK : le marquer rendu dans ce groupe et prêté ici.\nAnnuler : ne rien changer.`)) { renderDbModal(); return; }
-        await saveLoans(other ? [[other, 0], [p, Date.now()]] : [[p, Date.now()]]);
+        if (other) { renderDbModal(); showToast(`Capteur n°${num} non disponible : prêté à l'utilisateur n°${num} du groupe « ${escHtml(loanGroupName(other))} ». Marquez-le d'abord rendu dans ce groupe.`, 'info', 7000); return; }
+        await saveLoans([[p, Date.now()]]);
         showToast(`Capteur n°${num} prêté.`, 'success');
       } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
     }
@@ -3727,12 +3737,12 @@
       const todo = loanMembers().filter(p => isLoaned(p) !== on);
       const busy = on ? todo.filter(p => loanedElsewhere(p.num)) : [], ok = todo.filter(p => !busy.includes(p));
       const kept = busy.map(p => `n°${p.num} (${loanGroupName(loanedElsewhere(p.num))})`).join(', ');
-      if (!ok.length) { renderDbModal(); showToast(busy.length ? `Aucun changement : capteur(s) déjà prêté(s) dans un autre groupe : ${escHtml(kept)}.` : (on ? 'Tous les capteurs du groupe sont déjà prêtés.' : 'Aucun capteur prêté dans ce groupe.'), 'info'); return; }
-      if (!confirm(`Marquer ${ok.length} capteur(s) du groupe « ${groupName(curGroup())} » comme ${on ? 'prêté(s)' : 'rendu(s)'} ?${busy.length ? `\n\nNon modifiés, car déjà prêtés dans un autre groupe : ${kept}.` : ''}`)) { renderDbModal(); return; }
+      if (!ok.length) { renderDbModal(); showToast(busy.length ? `Aucun changement : capteur(s) non disponible(s) : ${escHtml(kept)}.` : (on ? 'Tous les capteurs du groupe sont déjà prêtés.' : 'Aucun capteur prêté dans ce groupe.'), 'info'); return; }
+      if (!confirm(`Marquer ${ok.length} capteur(s) du groupe « ${groupName(curGroup())} » comme ${on ? 'prêté(s)' : 'rendu(s)'} ?${busy.length ? `\n\nNon disponibles, donc non modifiés : ${kept}.` : ''}`)) { renderDbModal(); return; }
       try {
         const at = on ? Date.now() : 0;
         await saveLoans(ok.map(p => [p, at]));
-        showToast(`${ok.length} capteur(s) ${on ? 'prêté(s)' : 'rendu(s)'}.${busy.length ? ` Non modifiés : ${escHtml(kept)}.` : ''}`, 'success', 6000);
+        showToast(`${ok.length} capteur(s) ${on ? 'prêté(s)' : 'rendu(s)'}.${busy.length ? ` Non disponibles : ${escHtml(kept)}.` : ''}`, 'success', 6000);
       } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
     }
 
@@ -3844,7 +3854,7 @@
             <span class="text-[11px] font-semibold text-sky-200">Prêt des capteurs du groupe</span>
             <button onclick="setGroupLoans(true)" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Tout marquer prêté</button>
             <button onclick="setGroupLoans(false)" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Tout marquer rendu</button>
-            <span class="text-[11px] text-slate-400">${loanMembers().filter(isLoaned).length} prêté(s) sur ${loanMembers().length}</span>
+            <span class="text-[11px] text-slate-400">${loanCountHtml()}</span>
           </span>
         </div>`;
     }
