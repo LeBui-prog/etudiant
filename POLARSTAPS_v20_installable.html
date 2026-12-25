@@ -3648,6 +3648,7 @@
         return `<tr class="border-b border-slate-800/60">
           <td class="p-1.5 font-mono font-bold text-slate-200">N° ${num}${p && p.pseudo ? `<div class="font-sans font-normal text-[10px] text-sky-300 whitespace-nowrap" title="Pseudo choisi par l'utilisateur">${escHtml(p.pseudo)} <button onclick="clearPseudo(${num})" class="text-slate-500 hover:text-rose-300" title="Effacer ce pseudo">✕</button></div>` : ''}</td>
           <td class="p-1.5 font-mono text-amber-400">${escHtml(id)}</td>
+          <td class="p-1.5 whitespace-nowrap">${loanCellHtml(num, p)}</td>
           <td class="p-1.5"><input type="number" min="3" max="99" value="${p ? p.age : ''}" ${p ? '' : 'disabled'} onchange="saveProfileAge(${num}, this.value)" class="${inp} w-16 p-1"></td>
           <td class="p-1.5"><select ${p ? '' : 'disabled'} onchange="saveProfileStatus(${num}, this.value)" class="${inp} p-1" title="Statut de cet utilisateur">${p ? statusOptionsHtml(statusOf(p).key) : '<option>--</option>'}</select></td>
           <td class="p-1.5 font-mono text-[11px] text-slate-300">${p ? `${profRest(p) || '--'}${p.fcRestProtocol > 0 ? ' <span class="text-emerald-400" title="FC de repos mesurée avec le protocole, conditions respectées">protocole</span>' : (p.fcRest > 0 ? ' <span class="text-amber-300" title="FC de repos signalée, ou mesurée sans respect des conditions du protocole">signalée</span>' : '')} / ${p.fcMaxMeasured > 0 ? p.fcMaxMeasured + ' <span class="text-emerald-400">mes.</span>' : calcFcMaxGellish(p.age || 21)}` : ''}</td>
@@ -3677,8 +3678,8 @@
           </div>
           <div class="max-h-[65vh] overflow-y-auto rounded-lg border border-slate-800">
             <table class="w-full text-xs"><thead class="bg-slate-900 text-[10px] uppercase text-slate-500 text-left sticky top-0">
-              <tr><th class="p-1.5">N°</th><th class="p-1.5">Capteur</th><th class="p-1.5">Âge</th><th class="p-1.5">Statut</th><th class="p-1.5">FC repos / max</th><th class="p-1.5">État</th><th class="p-1.5"></th></tr>
-            </thead><tbody>${rows || '<tr><td colspan="7" class="p-2 text-slate-500 italic">Table d\'association vide (Paramètres).</td></tr>'}</tbody></table>
+              <tr><th class="p-1.5">N°</th><th class="p-1.5">Capteur</th><th class="p-1.5">Prêt capteur</th><th class="p-1.5">Âge</th><th class="p-1.5">Statut</th><th class="p-1.5">FC repos / max</th><th class="p-1.5">État</th><th class="p-1.5"></th></tr>
+            </thead><tbody>${rows || '<tr><td colspan="8" class="p-2 text-slate-500 italic">Table d\'association vide (Paramètres).</td></tr>'}</tbody></table>
           </div>
         </div>
 
@@ -3686,6 +3687,53 @@
           <span class="dbStatusText text-[11px] text-slate-400"></span>
           <button onclick="exportWholeBase()" class="${btn} bg-emerald-700 hover:bg-emerald-600 text-white">Exporter toute la base (JSON)</button>
         </div>`;
+      try { lucide.createIcons(); } catch (e) {}
+    }
+
+    // ===== Prêt des capteurs : « loanAt » (date du prêt) dans le profil ; absent ou 0 = capteur non prêté =====
+    function isLoaned(p) { return !!p && p.loanAt > 0; }
+    function loanCellHtml(num, p) {
+      if (!p) return '<span class="text-slate-500" title="Créez d\'abord le QR de cet utilisateur">--</span>';
+      const on = isLoaned(p), d = on ? new Date(p.loanAt) : null;
+      return `<button onclick="toggleLoan(${num})" aria-pressed="${on}" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs transition ${on ? 'bg-slate-100 text-slate-900 font-semibold hover:bg-white' : 'text-slate-400 hover:bg-slate-800'}" title="${on ? 'Capteur prêté le ' + d.toLocaleDateString('fr-FR') + ' : cliquer pour le marquer rendu' : 'Capteur non prêté : cliquer pour le marquer prêté'}"><i data-lucide="${on ? 'watch' : 'package'}" class="w-3.5 h-3.5"></i>${on ? 'Prêté · ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : 'Non prêté'}</button>`;
+    }
+    // Utilisateurs du groupe affichés dans la table et ayant un profil
+    function loanMembers() {
+      return [...new Set(Object.values(state.sensorMapping).map(Number))].map(n => dbState.profiles[n]).filter(Boolean).sort((a, b) => a.num - b.num);
+    }
+    // Même capteur (même n°) déjà prêté dans un autre groupe
+    function loanedElsewhere(num) { return dbState.allProfiles.find(x => Number(x.num) === Number(num) && profGroup(x) !== curGroup() && isLoaned(x)); }
+    function loanGroupName(p) { return groupName(profGroup(p)); }
+    async function saveLoans(list) {   // list : [[profil, date du prêt ou 0], …]
+      const batch = fbDb.batch();
+      list.forEach(([p, at]) => batch.update(fbDb.collection('profiles').doc(p.code), { loanAt: at }));
+      await batch.commit();
+      list.forEach(([p, at]) => Object.values(dbState.profiles).concat(dbState.allProfiles).forEach(x => { if (x.code === p.code) x.loanAt = at; }));
+      renderDbModal();
+    }
+    async function toggleLoan(num) {
+      await refreshProfilesQuietly();
+      const p = dbState.profiles[num]; if (!p) return;
+      try {
+        if (isLoaned(p)) { await saveLoans([[p, 0]]); showToast(`Capteur n°${num} rendu.`, 'success'); return; }
+        const other = loanedElsewhere(num);
+        if (other && !confirm(`Le capteur n°${num} est déjà prêté dans le groupe « ${loanGroupName(other)} ».\n\nOK : le marquer rendu dans ce groupe et prêté ici.\nAnnuler : ne rien changer.`)) { renderDbModal(); return; }
+        await saveLoans(other ? [[other, 0], [p, Date.now()]] : [[p, Date.now()]]);
+        showToast(`Capteur n°${num} prêté.`, 'success');
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
+    }
+    async function setGroupLoans(on) {
+      await refreshProfilesQuietly();
+      const todo = loanMembers().filter(p => isLoaned(p) !== on);
+      const busy = on ? todo.filter(p => loanedElsewhere(p.num)) : [], ok = todo.filter(p => !busy.includes(p));
+      const kept = busy.map(p => `n°${p.num} (${loanGroupName(loanedElsewhere(p.num))})`).join(', ');
+      if (!ok.length) { renderDbModal(); showToast(busy.length ? `Aucun changement : capteur(s) déjà prêté(s) dans un autre groupe : ${escHtml(kept)}.` : (on ? 'Tous les capteurs du groupe sont déjà prêtés.' : 'Aucun capteur prêté dans ce groupe.'), 'info'); return; }
+      if (!confirm(`Marquer ${ok.length} capteur(s) du groupe « ${groupName(curGroup())} » comme ${on ? 'prêté(s)' : 'rendu(s)'} ?${busy.length ? `\n\nNon modifiés, car déjà prêtés dans un autre groupe : ${kept}.` : ''}`)) { renderDbModal(); return; }
+      try {
+        const at = on ? Date.now() : 0;
+        await saveLoans(ok.map(p => [p, at]));
+        showToast(`${ok.length} capteur(s) ${on ? 'prêté(s)' : 'rendu(s)'}.${busy.length ? ` Non modifiés : ${escHtml(kept)}.` : ''}`, 'success', 6000);
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
     }
 
     // Message affiché dans Base, Sessions et Teams tant que l'enseignant n'est pas connecté
@@ -3791,6 +3839,12 @@
             <span class="text-[11px] font-semibold text-sky-200">Statut du groupe</span>
             <select id="groupStatusSel" class="bg-slate-950 border border-sky-500/50 rounded-lg py-1.5 text-xs text-slate-100" title="Statut des utilisateurs : il détermine les opportunités d'activité physique proposées">${statusOptionsHtml(groupStatus(g))}</select>
             <button onclick="applyGroupStatus(document.getElementById('groupStatusSel').value)" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Appliquer au groupe</button>
+          </span>
+          <span class="w-full flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2">
+            <span class="text-[11px] font-semibold text-sky-200">Prêt des capteurs du groupe</span>
+            <button onclick="setGroupLoans(true)" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Tout marquer prêté</button>
+            <button onclick="setGroupLoans(false)" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Tout marquer rendu</button>
+            <span class="text-[11px] text-slate-400">${loanMembers().filter(isLoaned).length} prêté(s) sur ${loanMembers().length}</span>
           </span>
         </div>`;
     }
