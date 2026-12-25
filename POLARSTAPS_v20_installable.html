@@ -731,9 +731,15 @@
     function getStudentNumberForSensor(sensorId) {
       const known = mappedNumber(sensorId);
       if (known !== undefined) return known;
-      // Capteur inconnu : numéro à la suite du plus grand numéro existant (table d'association et capteurs connectés)
-      const used = state.students.map(s => Number(s.studentNumber)).concat(Object.values(state.sensorMapping).map(Number)).filter(n => n > 0);
-      return used.length ? Math.max(...used) + 1 : 1;
+      // Capteur inconnu : numéro à la suite des n° existants (table d'association et capteurs connectés).
+      // Groupe ordinaire : parmi 1 à 40 ; groupe de capteurs dédiés : à partir de 41.
+      const used = new Set(state.students.map(s => Number(s.studentNumber)).concat(Object.values(state.sensorMapping).map(Number)).filter(n => n > 0));
+      const after = Math.max(GROUP_SIZE_MAX, ...used) + 1;
+      if (dbState.teacher && isDedicated(curGroupDoc())) return after;
+      const next = Math.max(0, ...[...used].filter(n => n <= GROUP_SIZE_MAX)) + 1;
+      if (next <= GROUP_SIZE_MAX) return next;
+      for (let n = 1; n <= GROUP_SIZE_MAX; n++) if (!used.has(n)) return n;   // 40 atteint : premier n° laissé libre
+      return after;
     }
 
     function registerMappingEntry(sensorId, studentNum) {
@@ -1872,7 +1878,7 @@
         const sensorId = extractSensorId(rawName);
         const newSensor = mappedNumber(sensorId) === undefined;
         const studentNum = getStudentNumberForSensor(sensorId);
-        if (newSensor) { registerMappingEntry(sensorId, studentNum); renderMappingTable(); }   // inscrit dans la table d'association
+        if (newSensor) { registerMappingEntry(sensorId, studentNum); renderMappingTable(); showNewNumInGroup(studentNum); }   // inscrit dans la table d'association
 
         let student = state.students.find(s => s.sensorId === sensorId);
         if (!student) {
@@ -3393,6 +3399,68 @@
     function setCurGroup(id) { try { localStorage.setItem(GROUP_KEY, id); } catch (e) {} }
     function groupName(id) { const g = dbState.groups.find(x => x.id === id); return g ? g.name : 'Groupe 1'; }
     function profGroup(p) { return (p && p.group) || DEFAULT_GROUP; }
+
+    // ===== Utilisateurs affichés dans un groupe =====
+    // Groupe : n° 1 à size (20 par défaut, 40 au plus). Groupe de capteurs dédiés (dedicated) : n° 41 et plus, un capteur par personne.
+    // shown = n° ajoutés ; hidden = n° masqués.
+    // Masquer ne supprime rien : profil, sessions et QR sont conservés.
+    const GROUP_SIZE_DEFAULT = 20, GROUP_SIZE_MAX = 40, DEDICATED_START = GROUP_SIZE_MAX + 1;
+    function curGroupDoc() { return dbState.groups.find(x => x.id === curGroup()); }
+    function groupSize(g) { return g && g.size > 0 ? Math.min(g.size, GROUP_SIZE_MAX) : GROUP_SIZE_DEFAULT; }
+    function isDedicated(g) { return !!(g && g.dedicated); }
+    function mappedNums() { return [...new Set(Object.values(state.sensorMapping).map(Number).filter(n => n > 0))]; }
+    function isShownNum(num) {
+      const g = curGroupDoc(); num = Number(num);
+      if (!dbState.teacher || !g) return true;
+      if ((g.hidden || []).includes(num)) return false;
+      return (!isDedicated(g) && num <= groupSize(g)) || (g.shown || []).includes(num) || !!dbState.profiles[num];   // un utilisateur déjà créé reste affiché tant qu'on ne le masque pas
+    }
+    // Tous les n° que l'on peut afficher dans le groupe actif
+    function groupAllNums() {
+      const g = curGroupDoc(), ded = isDedicated(g), size = ded ? 0 : groupSize(g);
+      const extra = mappedNums().filter(n => ded ? n >= DEDICATED_START : n <= GROUP_SIZE_MAX).concat(Object.keys(dbState.profiles).map(Number), (g && g.shown) || []);
+      return [...new Set(Array.from({ length: size }, (_, i) => i + 1).concat(extra))].sort((a, b) => a - b);
+    }
+    async function saveGroupView(g, up) {
+      await fbDb.collection('groups').doc(g.id).update(up);
+      Object.assign(g, up);
+    }
+    async function setNumsShown(nums, on) {
+      const g = curGroupDoc(); if (!g) return;
+      const lent = on ? [] : nums.filter(n => isLoaned(dbState.profiles[n]) && isShownNum(n));
+      const todo = nums.filter(n => !lent.includes(n)), size = isDedicated(g) ? 0 : groupSize(g);
+      const hidden = new Set(g.hidden || []), shown = new Set(g.shown || []);
+      todo.forEach(n => { if (on) { hidden.delete(n); if (n > size) shown.add(n); } else { shown.delete(n); hidden.add(n); } });
+      try {
+        if (todo.length) await saveGroupView(g, { hidden: [...hidden].sort((a, b) => a - b), shown: [...shown].sort((a, b) => a - b) });
+        renderDbModal(); renderUserRail();
+        if (lent.length) showToast(`Capteur prêté : marquez-le d'abord rendu pour masquer le n°${lent.join(', n°')}.`, 'info', 7000);
+      } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
+    }
+    // Capteur connecté pour la première fois : son n° est affiché dans le groupe actif seulement (au-delà du nombre d'utilisateurs)
+    function showNewNumInGroup(num) {
+      const g = curGroupDoc();
+      if (Number(num) >= DEDICATED_START && !isDedicated(g)) return;   // n° dédié : jamais dans un groupe ordinaire
+      if (dbState.teacher && g && !isShownNum(num)) setNumsShown([Number(num)], true);
+    }
+    // Nouveau nombre d'utilisateurs : les n° entre l'ancienne et la nouvelle limite suivent ce choix
+    function groupSizeChange(g, size) {
+      const old = groupSize(g), lo = Math.min(old, size), hi = Math.max(old, size), mid = n => n > lo && n <= hi;
+      const profs = dbState.allProfiles.filter(p => profGroup(p) === g.id && mid(Number(p.num)));
+      const hidden = (g.hidden || []).filter(n => !mid(n)), shown = (g.shown || []).filter(n => !mid(n));
+      if (size < old) profs.forEach(p => hidden.push(Number(p.num)));
+      return { up: { size, hidden: [...new Set(hidden)].sort((a, b) => a - b), shown }, profs: size < old ? profs : [] };
+    }
+    function shownNumsHtml(btn) {
+      if (!curGroupDoc()) return '';
+      const all = groupAllNums(), small = 'px-2 py-1 rounded-lg text-xs transition bg-slate-800 hover:bg-slate-700 text-slate-200';
+      return `<span class="w-full flex flex-wrap items-center gap-1.5 border-t border-slate-800 pt-2">
+            <span class="text-[11px] font-semibold text-sky-200 mr-1">Utilisateurs affichés</span>
+            ${all.map(n => { const on = isShownNum(n); return `<button onclick="setNumsShown([${n}], ${!on})" aria-pressed="${on}" title="Utilisateur n°${n} : ${on ? 'affiché, cliquer pour le masquer dans ce groupe' : 'masqué, cliquer pour l’afficher dans ce groupe'}" class="font-mono text-xs rounded-lg border px-2 py-1 transition ${on ? 'bg-slate-100 border-slate-100 text-slate-900 font-semibold hover:bg-white' : 'border-dashed border-slate-700 text-slate-500 hover:text-slate-300 hover:border-slate-500'}" style="min-width:34px">${n}</button>`; }).join('')}
+            <button onclick="setNumsShown(groupAllNums(), true)" class="${small}">Tous</button>
+            <button onclick="setNumsShown(groupAllNums(), false)" class="${small}">Aucun</button>
+          </span>`;
+    }
     async function loadGroups() {
       const snap = await fbDb.collection('groups').get();
       dbState.groups = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -3641,14 +3709,16 @@
 
       if (!dbState.teacher) { body.innerHTML = needLoginHtml(); return; }
 
-      const nums = Object.entries(state.sensorMapping).map(([id, n]) => ({ id, num: Number(n) })).sort((a, b) => a.num - b.num);
+      const nums = Object.entries(state.sensorMapping).map(([id, n]) => ({ id, num: Number(n) }))
+        .concat(groupAllNums().filter(n => !mappedNums().includes(n)).map(num => ({ id: '', num })))   // n° sans capteur associé
+        .filter(x => isShownNum(x.num)).sort((a, b) => a.num - b.num);
       const urlSet = !!getStudentPageUrl();
       const rows = nums.map(({ id, num }) => {
         const p = dbState.profiles[num];
         return `<tr class="border-b border-slate-800/60">
           <td class="p-1.5 font-mono font-bold text-slate-200">N° ${num}${p && p.pseudo ? `<div class="font-sans font-normal text-[10px] text-sky-300 whitespace-nowrap" title="Pseudo choisi par l'utilisateur">${escHtml(p.pseudo)} <button onclick="clearPseudo(${num})" class="text-slate-500 hover:text-rose-300" title="Effacer ce pseudo">✕</button></div>` : ''}</td>
-          <td class="p-1.5 font-mono text-amber-400">${escHtml(id)}</td>
-          <td class="p-1.5 whitespace-nowrap">${loanCellHtml(num, p)}</td>
+          <td class="p-1.5 font-mono text-amber-400">${id ? escHtml(id) : '<span class="font-sans text-slate-500" title="Aucun capteur associé à ce n° : connectez-en un ou complétez la table d\'association">Aucun capteur</span>'}</td>
+          <td class="p-1.5 whitespace-nowrap">${id ? loanCellHtml(num, p) : '<span class="text-slate-500">--</span>'}</td>
           <td class="p-1.5"><input type="number" min="3" max="99" value="${p ? p.age : ''}" ${p ? '' : 'disabled'} onchange="saveProfileAge(${num}, this.value)" class="${inp} w-16 p-1"></td>
           <td class="p-1.5"><select ${p ? '' : 'disabled'} onchange="saveProfileStatus(${num}, this.value)" class="${inp} p-1" title="Statut de cet utilisateur">${p ? statusOptionsHtml(statusOf(p).key) : '<option>--</option>'}</select></td>
           <td class="p-1.5 font-mono text-[11px] text-slate-300">${p ? `${profRest(p) || '--'}${p.fcRestProtocol > 0 ? ' <span class="text-emerald-400" title="FC de repos mesurée avec le protocole, conditions respectées">protocole</span>' : (p.fcRest > 0 ? ' <span class="text-amber-300" title="FC de repos signalée, ou mesurée sans respect des conditions du protocole">signalée</span>' : '')} / ${p.fcMaxMeasured > 0 ? p.fcMaxMeasured + ' <span class="text-emerald-400">mes.</span>' : calcFcMaxGellish(p.age || 21)}` : ''}</td>
@@ -3656,7 +3726,7 @@
           <td class="p-1.5 text-right whitespace-nowrap">
             ${p ? `<button onclick="showQr(${num})" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">QR</button>
                    <button onclick="renewQr(${num})" class="${btn} bg-slate-800 hover:bg-rose-900/50 text-rose-300" title="Nouvel étudiant sur ce capteur : l'ancien QR ne fonctionne plus">Nouveau QR</button>`
-                : `<button onclick="createQr(${num})" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Créer le QR</button>`}
+                : !id ? '' : `<button onclick="createQr(${num})" class="${btn} bg-polar-600 hover:bg-polar-500 text-white">Créer le QR</button>`}
           </td></tr>`;
       }).join('');
 
@@ -3670,7 +3740,7 @@
         <div>
           <div class="flex items-center justify-between mb-1">
             <span class="text-[10px] uppercase tracking-wider text-slate-400">Utilisateurs (table d'association) et QR codes
-              <span class="normal-case tracking-normal ml-2 text-emerald-300">FC de repos « protocole » : ${Object.values(dbState.profiles).filter(x => x.fcRestProtocol > 0).length} / ${Object.keys(dbState.profiles).length} utilisateur(s)</span></span>
+              <span class="normal-case tracking-normal ml-2 text-emerald-300">FC de repos « protocole » : ${Object.values(dbState.profiles).filter(x => isShownNum(x.num) && x.fcRestProtocol > 0).length} / ${Object.values(dbState.profiles).filter(x => isShownNum(x.num)).length} utilisateur(s)</span></span>
             <span class="space-x-1">
               <button onclick="createMissingQr()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Créer les QR manquants</button>
               <button onclick="printAllQr()" class="${btn} bg-slate-800 hover:bg-slate-700 text-slate-200">Imprimer les fiches QR</button>
@@ -3679,7 +3749,7 @@
           <div class="max-h-[65vh] overflow-y-auto rounded-lg border border-slate-800">
             <table class="w-full text-xs"><thead class="bg-slate-900 text-[10px] uppercase text-slate-500 text-left sticky top-0">
               <tr><th class="p-1.5">N°</th><th class="p-1.5">Capteur</th><th class="p-1.5">Prêt capteur</th><th class="p-1.5">Âge</th><th class="p-1.5">Statut</th><th class="p-1.5">FC repos / max</th><th class="p-1.5">État</th><th class="p-1.5"></th></tr>
-            </thead><tbody>${rows || '<tr><td colspan="8" class="p-2 text-slate-500 italic">Table d\'association vide (Paramètres).</td></tr>'}</tbody></table>
+            </thead><tbody>${rows || '<tr><td colspan="8" class="p-2 text-slate-500 italic">Aucun utilisateur affiché dans ce groupe.</td></tr>'}</tbody></table>
           </div>
         </div>
 
@@ -3722,7 +3792,7 @@
     }
     // Utilisateurs du groupe affichés dans la table et ayant un profil
     function loanMembers() {
-      return [...new Set(Object.values(state.sensorMapping).map(Number))].map(n => dbState.profiles[n]).filter(Boolean).sort((a, b) => a.num - b.num);
+      return [...new Set(Object.values(state.sensorMapping).map(Number))].filter(isShownNum).map(n => dbState.profiles[n]).filter(Boolean).sort((a, b) => a.num - b.num);
     }
     // Même capteur (même n°) déjà prêté dans un autre groupe
     function loanedElsewhere(num) { return dbState.allProfiles.find(x => Number(x.num) === Number(num) && profGroup(x) !== curGroup() && isLoaned(x)); }
@@ -3790,7 +3860,7 @@
       if (!dbState.teacher) { body.innerHTML = addBox + `<div class="glass-panel p-4 md:p-5 rounded-2xl border border-slate-800 space-y-3">${needLoginHtml()}</div>`; return; }
       const btn = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition';
       const inp = 'bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-100 text-xs focus:outline-none focus:border-polar-500';
-      const nums = [...new Set(Object.values(state.sensorMapping).map(Number).concat(Object.keys(dbState.profiles).map(Number)))].sort((a, b) => a - b);
+      const nums = [...new Set(Object.values(state.sensorMapping).map(Number).filter(isShownNum).concat(Object.keys(dbState.profiles).map(Number)))].sort((a, b) => a - b);
       const numOptions = nums.map(num => { const p = dbState.profiles[num]; return `<option value="${num}">N° ${num}${p && p.pseudo ? ' · ' + escHtml(p.pseudo) : ''}</option>`; }).join('');
       body.innerHTML = `
         <div>${groupSelectHtml()}</div>
@@ -3868,6 +3938,7 @@
             ${loanSwitchHtml()}
             <span class="text-[11px] text-slate-400">${loanCountHtml()}</span>
           </span>
+          ${shownNumsHtml(btn)}
         </div>`;
     }
 
@@ -4143,6 +4214,21 @@
           <select id="settingsGroup" onchange="openSettingsModal(this.value)" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-100">${opts}</select>
         </div>
         <label class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60 cursor-pointer">
+          <span><span class="block text-sm font-semibold text-slate-100">Type de groupe</span>
+            <span class="block text-[11px] text-slate-400 leading-snug">Classe : capteurs n° 1 à ${GROUP_SIZE_MAX}, partagés entre les groupes. Dédiés : un capteur par personne, à partir du n° ${DEDICATED_START}, absent des autres groupes.</span></span>
+          <span class="shrink-0 flex items-center gap-2 text-[11px]">
+            <input type="checkbox" id="settingsDedicated" ${isDedicated(g) ? 'checked' : ''} onchange="paintModeSwitch(this); paintSizeBox()" class="hidden">
+            <span data-sw="off">Classe</span>
+            <span data-sw="track" style="position:relative;width:44px;height:24px;border-radius:99px;display:inline-block;transition:background .2s"><span data-sw="knob" style="position:absolute;top:2px;width:20px;height:20px;border-radius:99px;background:#fff;transition:left .2s"></span></span>
+            <span data-sw="on">Dédiés</span>
+          </span>
+        </label>
+        <label id="settingsSizeBox" class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60">
+          <span><span class="block text-sm font-semibold text-slate-100">Nombre d'utilisateurs</span>
+            <span class="block text-[11px] text-slate-400 leading-snug">Le groupe affiche les n° 1 à ce nombre (${GROUP_SIZE_DEFAULT} par défaut, ${GROUP_SIZE_MAX} au plus). Pour afficher ou masquer un n° en particulier : page Membres.</span></span>
+          <input type="number" id="settingsSize" min="1" max="${GROUP_SIZE_MAX}" value="${groupSize(g)}" class="shrink-0 w-20 bg-slate-950 border border-slate-700 rounded-lg p-2 text-sm text-slate-100 font-mono text-center">
+        </label>
+        <label class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/60 cursor-pointer">
           <span><span class="block text-sm font-semibold text-slate-100">Mode de l'espace Suivi</span>
             <span class="block text-[11px] text-slate-400 leading-snug">Classique : médailles et jours actifs. Niveaux : défis hebdomadaires du niveau 1 (chocolat) au niveau 4 (or).</span></span>
           <span class="shrink-0 flex items-center gap-2 text-[11px]">
@@ -4162,6 +4248,12 @@
         </div>`;
       showPage('settings');
       const sw = document.querySelector('#settingsBody input[data-set="levels"]'); if (sw) paintModeSwitch(sw);
+      paintModeSwitch(document.getElementById('settingsDedicated')); paintSizeBox();
+    }
+    // Groupe de capteurs dédiés : le nombre d'utilisateurs ne sert pas
+    function paintSizeBox() {
+      const off = document.getElementById('settingsDedicated').checked, box = document.getElementById('settingsSizeBox');
+      box.style.opacity = off ? .4 : 1; document.getElementById('settingsSize').disabled = off;
     }
     // Interrupteur Classique / Niveaux (mode de l'espace Suivi des utilisateurs)
     function paintModeSwitch(c) {
@@ -4216,9 +4308,24 @@
       const g = dbState.groups.find(x => x.id === settingsGid); if (!g) return;
       const settings = { ...SETTINGS_DEFAULT };
       document.querySelectorAll('#settingsBody input[data-set]').forEach(c => { settings[c.dataset.set] = c.checked; });
+      const size = parseInt(document.getElementById('settingsSize').value, 10);
+      const dedicated = document.getElementById('settingsDedicated').checked;
+      if (!dedicated && !(size >= 1 && size <= GROUP_SIZE_MAX)) { showToast(`Nombre d'utilisateurs invalide (1 à ${GROUP_SIZE_MAX}).`, 'error'); return; }
+      let up = {};
+      if (!dedicated && size !== groupSize(g)) {
+        await refreshProfilesQuietly();
+        const c = groupSizeChange(g, size), list = a => a.map(p => 'n°' + p.num).join(', ');
+        const lent = c.profs.filter(isLoaned);
+        if (lent.length) { showToast(`Capteur encore prêté : ${list(lent)}. Marquez-le d'abord rendu pour réduire le nombre d'utilisateurs.`, 'error', 8000); return; }
+        const vis = c.profs.filter(p => !(g.hidden || []).includes(Number(p.num))).sort((a, b) => a.num - b.num);
+        if (vis.length && !confirm(`${vis.length} utilisateur(s) du groupe « ${g.name} » seront masqués : ${list(vis)}.\n\nRien n'est supprimé : leurs sessions et leurs QR sont conservés.`)) return;
+        up = c.up;
+      }
+      if (dedicated !== isDedicated(g)) up.dedicated = dedicated;
       try {
-        await fbDb.collection('groups').doc(g.id).update({ settings });
-        g.settings = settings;
+        await fbDb.collection('groups').doc(g.id).update({ settings, ...up });
+        g.settings = settings; Object.assign(g, up);
+        renderUserRail();
         const r = await computeAndPublishStats(false, g.id);   // réglages publiés avec les cumuls de ce groupe
         showToast(r ? `Paramètres du groupe « ${g.name} » enregistrés et publiés.` : 'Paramètres enregistrés (publication à la prochaine actualisation).', r ? 'success' : 'info');
       } catch (e) { showToast('Enregistrement impossible : ' + (e.code || e.message), 'error'); }
@@ -4546,7 +4653,7 @@
       catch (e) { showToast('Création impossible : ' + (e.code || e.message), 'error'); }
     }
     async function createMissingQr() {
-      const nums = Object.values(state.sensorMapping).map(Number).filter(n => !dbState.profiles[n]);
+      const nums = mappedNums().filter(n => isShownNum(n) && !dbState.profiles[n]);
       try {
         for (const n of nums) { dbStatus(`Création du QR n°${n}…`); await createProfileFor(n, false); }
         dbStatus(nums.length ? `${nums.length} QR créé(s).` : 'Tous les QR existent déjà.');
@@ -4575,7 +4682,7 @@
     function closeQrModal() { document.getElementById('qrModal').classList.add('hidden'); }
 
     function printAllQr() {
-      const list = Object.values(dbState.profiles).sort((a, b) => a.num - b.num);
+      const list = Object.values(dbState.profiles).filter(p => isShownNum(p.num)).sort((a, b) => a.num - b.num);
       if (!getStudentPageUrl()) { showToast("Renseignez d'abord l'adresse de la page étudiant.", 'info'); return; }
       if (!list.length) { showToast('Aucun QR à imprimer : créez-les d\'abord.', 'info'); return; }
       const cards = list.map(p => `
@@ -5277,13 +5384,11 @@
       if (changed) { renderStudentsGrid(); updateLiveChart(); updatePhysioFrame(); }
     }
 
-    // ===== Colonne des utilisateurs (1 à 20) : accès à l'espace de chaque utilisateur =====
-    const USER_RAIL_MIN = 20;
-
+    // ===== Colonne des utilisateurs affichés dans le groupe : accès à l'espace de chaque utilisateur =====
     function railNumbers() {
-      const maxMapped = Math.max(0, ...Object.values(state.sensorMapping).map(Number).filter(Number.isFinite));
-      const n = Math.max(USER_RAIL_MIN, maxMapped);
-      return Array.from({ length: n }, (_, i) => i + 1);
+      const live = state.students.concat(state.liveBackup || []).filter(x => !x.imported && x.characteristic).map(x => Number(x.studentNumber));   // un capteur connecté reste visible
+      if (!dbState.teacher || !curGroupDoc()) return Array.from({ length: Math.max(GROUP_SIZE_DEFAULT, ...mappedNums()) }, (_, i) => i + 1);
+      return [...new Set(groupAllNums().filter(isShownNum).concat(live))].sort((a, b) => a - b);
     }
 
     function renderUserRail() {
